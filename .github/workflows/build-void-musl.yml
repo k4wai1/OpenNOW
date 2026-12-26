@@ -53,6 +53,8 @@ jobs:
             mkdir -p /void/workspace
             cp -a /host/. /void/workspace/
             ln -sfn usr/bin /void/bin
+            cp /etc/resolv.conf /void/etc/resolv.conf
+            cp /etc/hosts /void/etc/hosts
             chroot /void /bin/sh -c "
               set -eu
               cd /workspace
