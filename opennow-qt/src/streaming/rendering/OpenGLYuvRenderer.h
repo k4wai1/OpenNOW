@@ -2,6 +2,7 @@
 
 #include "opennow_streamer_ffi.h"
 
+#include <QtGui/qopengl.h>
 #include <QString>
 #include <cstdint>
 
