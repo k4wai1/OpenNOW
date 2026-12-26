@@ -25,13 +25,6 @@ jobs:
     timeout-minutes: 180
     env:
       CARGO_HOME: ${{ github.workspace }}/.cache/cargo
-      CARGO_BUILD_TARGET: x86_64-unknown-linux-musl
-      CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: gcc
-      CC_x86_64_unknown_linux_musl: gcc
-      CXX_x86_64_unknown_linux_musl: g++
-      PKG_CONFIG_PATH: /usr/lib/pkgconfig:/usr/share/pkgconfig
-      CMAKE_PREFIX_PATH: /usr
-      QT_QPA_PLATFORM: offscreen
       CARGO_TERM_COLOR: always
 
     steps:
@@ -94,8 +87,7 @@ jobs:
             -DCMAKE_INSTALL_PREFIX="$HOME/.local" \
             -DCMAKE_INSTALL_LIBDIR=lib \
             -DOPENNOW_LINUX_GRAPHICS_API=opengl \
-            -DOPENNOW_RUST_TARGET="$CARGO_BUILD_TARGET" \
-            -DCMAKE_PREFIX_PATH="$CMAKE_PREFIX_PATH"
+            -DCMAKE_PREFIX_PATH=/usr
 
       - name: Build
         shell: sh
