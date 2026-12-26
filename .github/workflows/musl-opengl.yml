@@ -58,7 +58,7 @@ jobs:
             qt6-qtbase-x11 qt6-qtwayland qt6-qtmultimedia-ffmpeg \
             sdl3-dev wayland-dev wayland-protocols libx11-dev libxkbcommon-dev \
             alsa-lib-dev libva-dev libdrm-dev mesa-dev \
-            clang18-dev clang18-libclang nasm make perl python3 git rust cargo \
+            clang18-dev clang18-libclang nasm make patch perl python3 git rust cargo \
             linux-headers
 
       - name: Save apk cache
