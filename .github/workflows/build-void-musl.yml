@@ -28,7 +28,7 @@ jobs:
     steps:
       - name: Install Actions host compatibility
         shell: sh
-        run: xbps-install -S -y gcompat libstdc++ bash tar
+        run: xbps-install -S -y -A https://repo-default.voidlinux.org/current gcompat libstdc++ bash tar
 
       - name: Checkout
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
