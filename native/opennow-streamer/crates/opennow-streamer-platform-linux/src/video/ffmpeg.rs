@@ -842,15 +842,15 @@ fn map_vulkan_frame_direct(
             queue_family: unsafe { (*vulkan_frame).queue_family[index] },
         });
     }
-    #[cfg(not(feature = "ffmpeg_6_1"))]
+    #[cfg(any(not(feature = "ffmpeg_6_0"), feature = "ffmpeg_7_0"))]
     let queue_count = unsafe { (*vulkan_device).nb_qf.max(0) as usize };
-    #[cfg(not(feature = "ffmpeg_6_1"))]
+    #[cfg(any(not(feature = "ffmpeg_6_0"), feature = "ffmpeg_7_0"))]
     let queue_families =
         unsafe { &(&(*vulkan_device).qf)[..queue_count.min((*vulkan_device).qf.len())] }
             .iter()
             .filter_map(|family| u32::try_from(family.idx).ok())
             .collect::<Vec<_>>();
-    #[cfg(feature = "ffmpeg_6_1")]
+    #[cfg(all(feature = "ffmpeg_6_0", not(feature = "ffmpeg_7_0")))]
     let queue_families = unsafe {
         let device = &*vulkan_device;
         [
