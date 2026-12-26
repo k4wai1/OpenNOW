@@ -25,11 +25,35 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Restore build cache
+        id: build-cache
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            .cache/cargo
+            .cache/xbps
+            build/streamer-rust-target
+            build/rust-target
+          key: void-musl-v1-${{ hashFiles('native/**/Cargo.lock', 'native/**/*.rs', 'native/**/Cargo.toml') }}
+          restore-keys: |
+            void-musl-v1-
+
       - name: Build inside official Void Linux musl container
         run: |
           set -eu
           IMAGE="voidlinux/voidlinux-musl@sha256:d5c970d0015c3aa2559a2b5a87b158839969fbb1941a9ef52cc484a5392554cd"
           docker run --rm -v "$GITHUB_WORKSPACE:/host" -w /host "$IMAGE" sh /host/scripts/build-void-musl.sh
+
+      - name: Save build cache
+        if: steps.build-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            .cache/cargo
+            .cache/xbps
+            build/streamer-rust-target
+            build/rust-target
+          key: void-musl-v1-${{ hashFiles('native/**/Cargo.lock', 'native/**/*.rs', 'native/**/Cargo.toml') }}
 
       - name: Verify musl ELF interpreters
         run: |

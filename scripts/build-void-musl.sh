@@ -2,7 +2,10 @@
 set -eu
 
 export XBPS_ARCH=x86_64-musl
-mkdir -p /workspace
+mkdir -p /workspace /host/.cache/xbps /host/.cache/cargo /host/build
+rm -rf /var/cache/xbps /root/.cargo
+ln -sfn /host/.cache/xbps /var/cache/xbps
+ln -sfn /host/.cache/cargo /root/.cargo
 
 rm -f /etc/xbps.d/*
 printf 'repository=https://repo-default.voidlinux.org/current/musl\n' > /etc/xbps.d/00-repository-main.conf
