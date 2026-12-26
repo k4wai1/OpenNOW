@@ -3,10 +3,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::{Error, PixelFormat, Result, Subsystem, VideoCodec};
 
-#[cfg(any(not(feature = "ffmpeg_6_0"), feature = "ffmpeg_7_0"))]
+#[cfg(not(ffmpeg6))]
 type VulkanQueueFamily = ffmpeg_next::ffi::AVVulkanDeviceQueueFamily;
 
-#[cfg(all(feature = "ffmpeg_6_0", not(feature = "ffmpeg_7_0")))]
+#[cfg(ffmpeg6)]
 #[derive(Debug, Clone, Copy)]
 struct VulkanQueueFamily {
     idx: std::ffi::c_int,
@@ -15,7 +15,7 @@ struct VulkanQueueFamily {
     video_caps: u32,
 }
 
-#[cfg(any(not(feature = "ffmpeg_6_0"), feature = "ffmpeg_7_0"))]
+#[cfg(not(ffmpeg6))]
 fn ffmpeg_queue_families(
     vulkan: &ffmpeg_next::ffi::AVVulkanDeviceContext,
     limit: usize,
@@ -23,7 +23,7 @@ fn ffmpeg_queue_families(
     vulkan.qf[..usize::try_from(vulkan.nb_qf).unwrap_or(0).min(limit)].to_vec()
 }
 
-#[cfg(all(feature = "ffmpeg_6_0", not(feature = "ffmpeg_7_0")))]
+#[cfg(ffmpeg6)]
 fn ffmpeg_queue_families(
     vulkan: &ffmpeg_next::ffi::AVVulkanDeviceContext,
     _limit: usize,
@@ -40,7 +40,7 @@ fn ffmpeg_queue_families(
     }]
 }
 
-#[cfg(any(not(feature = "ffmpeg_6_0"), feature = "ffmpeg_7_0"))]
+#[cfg(not(ffmpeg6))]
 fn write_ffmpeg_queue_families(
     vulkan: &mut ffmpeg_next::ffi::AVVulkanDeviceContext,
     families: &[VulkanQueueFamily],
@@ -49,7 +49,7 @@ fn write_ffmpeg_queue_families(
     vulkan.qf[..families.len()].copy_from_slice(families);
 }
 
-#[cfg(all(feature = "ffmpeg_6_0", not(feature = "ffmpeg_7_0")))]
+#[cfg(ffmpeg6)]
 fn write_ffmpeg_queue_families(
     _vulkan: &mut ffmpeg_next::ffi::AVVulkanDeviceContext,
     _families: &[VulkanQueueFamily],
