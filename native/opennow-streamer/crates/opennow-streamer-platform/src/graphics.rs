@@ -202,7 +202,10 @@ pub trait GraphicsFrame: Send + Sync + 'static {
     ) -> Result<GraphicsRecordedFrame, GraphicsFrameError>;
 }
 
-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+#[cfg(all(
+    any(target_os = "linux", target_os = "freebsd"),
+    feature = "linux-vulkan"
+))]
 impl GraphicsRenderResources for opennow_streamer_platform_linux::LinuxGpuRenderResources {
     fn retire(&self) -> Result<(), String> {
         self.retire().map_err(|error| error.to_string())
@@ -271,7 +274,10 @@ impl GraphicsFrame for opennow_streamer_platform_linux::LinuxOpenGLFrame {
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+#[cfg(all(
+    any(target_os = "linux", target_os = "freebsd"),
+    feature = "linux-vulkan"
+))]
 impl GraphicsFrame for opennow_streamer_platform_linux::LinuxGpuFrame {
     fn cpu_rgba8(&self) -> Result<Option<Vec<u8>>, GraphicsFrameError> {
         opennow_streamer_platform_linux::LinuxGpuFrame::cpu_rgba8(self)

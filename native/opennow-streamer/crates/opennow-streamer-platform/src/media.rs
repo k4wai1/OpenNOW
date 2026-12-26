@@ -1518,7 +1518,12 @@ impl MediaSession {
                 ));
             }
         };
-        let producer = crate::LinuxGpuFrameProducer::new(8).map_err(|error| error.to_string())?;
+        #[cfg(feature = "linux-vulkan")]
+        let producer = Some(
+            crate::LinuxGpuFrameProducer::new(8).map_err(|error| error.to_string())?,
+        );
+        #[cfg(not(feature = "linux-vulkan"))]
+        let producer: Option<()> = None;
         let embedded_frames = frames.clone();
         let monitor_shared = Arc::clone(&shared);
         let monitor_label = linux_embedded_backend_label(decoder_preference);
@@ -3574,7 +3579,8 @@ fn run_embedded_linux_audio(shared: Arc<SharedPipeline>) {
 fn run_embedded_linux_monitor(
     shared: Arc<SharedPipeline>,
     publisher: crate::GraphicsFramePublisher,
-    producer: crate::LinuxGpuFrameProducer,
+    #[cfg(feature = "linux-vulkan")] producer: crate::LinuxGpuFrameProducer,
+    #[cfg(not(feature = "linux-vulkan"))] producer: Option<()>,
     backend_label: &'static str,
     output_ready: Receiver<()>,
 ) {
@@ -3650,6 +3656,7 @@ fn run_embedded_linux_monitor(
                     });
                 }
                 if let Some(lease) = publisher.context() {
+                    #[cfg(feature = "linux-vulkan")]
                     let published = if lease.context().api == crate::GraphicsApi::Opengl {
                         opennow_streamer_platform_linux::LinuxOpenGLFrame::new(decoded)
                             .map(|frame| Arc::new(frame) as Arc<dyn crate::GraphicsFrame>)
@@ -3657,6 +3664,13 @@ fn run_embedded_linux_monitor(
                     } else {
                         producer
                             .frame(decoded)
+                            .map(|frame| Arc::new(frame) as Arc<dyn crate::GraphicsFrame>)
+                            .map_err(|error| error.to_string())
+                    };
+                    #[cfg(not(feature = "linux-vulkan"))]
+                    let published = {
+                        let _ = producer;
+                        opennow_streamer_platform_linux::LinuxOpenGLFrame::new(decoded)
                             .map(|frame| Arc::new(frame) as Arc<dyn crate::GraphicsFrame>)
                             .map_err(|error| error.to_string())
                     };

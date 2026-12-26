@@ -141,7 +141,7 @@ if(CMAKE_SYSTEM_NAME MATCHES "^(Linux|FreeBSD)$")
 option(OPENNOW_FFMPEG_SYSTEM "Link the distribution FFmpeg libraries instead of building the vendored copy" OFF)
     if(OPENNOW_FFMPEG_SYSTEM)
         list(APPEND OPENNOW_STREAMER_CARGO_FEATURE_ARGS
-            --features linux-ffmpeg,linux-vaapi)
+            --features linux-opengl)
     elseif(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
         # FreeBSD packages link the system FFmpeg instead of building the vendored copy.
         list(APPEND OPENNOW_STREAMER_CARGO_FEATURE_ARGS

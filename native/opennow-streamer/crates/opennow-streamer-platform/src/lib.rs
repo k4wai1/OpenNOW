@@ -41,10 +41,14 @@ pub use microphone::{
     EncodedMicrophoneFrame, MICROPHONE_FRAME_SAMPLES, MICROPHONE_SAMPLE_RATE,
     MicrophoneDiagnostics, MicrophoneReceiver, MicrophoneSession, MicrophoneStatus,
 };
-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+#[cfg(all(any(target_os = "linux", target_os = "freebsd"), feature = "linux-vulkan"))]
 pub use opennow_streamer_platform_linux::{
     LinuxGpuFrame, LinuxGpuFrameProducer, SharedVulkanDevice,
 };
+#[cfg(all(any(target_os = "linux", target_os = "freebsd"), not(feature = "linux-vulkan")))]
+pub enum SharedVulkanDevice {}
+#[cfg(all(any(target_os = "linux", target_os = "freebsd"), feature = "ffmpeg"))]
+pub use opennow_streamer_platform_linux::LinuxOpenGLFrame;
 #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
 pub enum SharedVulkanDevice {}
 #[cfg(target_os = "macos")]

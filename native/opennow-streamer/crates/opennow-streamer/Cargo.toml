@@ -8,9 +8,11 @@ rust-version.workspace = true
 [features]
 default = []
 hardware-only = ["opennow-streamer-platform/hardware-only"]
+linux-vulkan = ["opennow-streamer-platform/linux-vulkan"]
 linux-vaapi = ["opennow-streamer-platform/linux-vaapi"]
 linux-ffmpeg = ["opennow-streamer-platform/linux-ffmpeg"]
 linux-ffmpeg-bundled = ["opennow-streamer-platform/linux-ffmpeg-bundled"]
+linux-opengl = ["opennow-streamer-ffi/linux-opengl", "opennow-streamer-platform/linux-opengl"]
 
 [dependencies]
 opennow-streamer-core = { path = "../opennow-streamer-core" }
