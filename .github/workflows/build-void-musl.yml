@@ -59,16 +59,10 @@ jobs:
               set -eu
               cd /workspace
               mkdir -p pkgconfig staticlib
-              cat > pkgconfig/opus.pc <<EOF
-              prefix=/usr
-              libdir=/usr/lib
-              includedir=/usr/include
-              Name: opus
-              Description: Opus codec (dynamic)
-              Version: 1.6.1
-              Libs: -L/workspace/staticlib -L/usr/lib -lopus
-              Cflags: -I\${includedir}/opus
-              EOF
+              printf "prefix=/usr\nlibdir=/usr/lib\nincludedir=/usr/include\n" > pkgconfig/opus.pc
+              printf "Name: opus\nDescription: Opus codec (dynamic)\nVersion: 1.6.1\n" >> pkgconfig/opus.pc
+              printf "Libs: -L/workspace/staticlib -L/usr/lib -lopus\n" >> pkgconfig/opus.pc
+              printf "Cflags: -I/usr/include/opus\n" >> pkgconfig/opus.pc
               : > staticlib/empty.c
               cc -c staticlib/empty.c -o staticlib/empty.o
               ar rcs staticlib/libopus.a staticlib/empty.o
