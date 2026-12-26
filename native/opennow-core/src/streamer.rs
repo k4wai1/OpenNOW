@@ -1155,6 +1155,12 @@ fn probe_capabilities(executable: &Path, settings: &Value) -> Result<Value, Stre
 }
 
 pub(crate) fn requested_embedded_backend(settings: &Value) -> String {
+    if let Ok(requested) = std::env::var("OPENNOW_NATIVE_VIDEO_BACKEND") {
+        let requested = requested.trim().to_ascii_lowercase();
+        if !requested.is_empty() && requested != "auto" {
+            return requested;
+        }
+    }
     let requested = settings["nativeVideoBackend"]
         .as_str()
         .unwrap_or("auto")
