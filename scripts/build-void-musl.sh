@@ -51,6 +51,7 @@ exec /usr/bin/cargo "$@" < /dev/null
 WRAP
 chmod 0755 /workspace/bin/cargo
 export PATH=/workspace/bin:$PATH
+export CARGO_BUILD_JOBS=1
 export PKG_CONFIG_PATH=/usr/lib/pkgconfig:/usr/share/pkgconfig
 export LIBCLANG_PATH=/usr/lib
 export LIBVA_DRIVER_NAME=i965
@@ -60,8 +61,8 @@ cmake -S opennow-qt -B build \
     -DCMAKE_INSTALL_LIBDIR=lib \
     -DOPENNOW_LINUX_GRAPHICS_API=opengl \
     -DOPENNOW_FFMPEG_SYSTEM=ON
-cmake --build build --target opennow-core opennow-streamer-bin-build opennow-streamer-ffi-build opennow-update-helper-build -j2 < /dev/null
-cmake --build build --target opennow-qt/fast -j2 < /dev/null
+cmake --build build --target opennow-core opennow-streamer-bin-build opennow-streamer-ffi-build opennow-update-helper-build -j1 < /dev/null
+cmake --build build --target opennow-qt/fast -j1 < /dev/null
 cp THIRD_PARTY_NOTICES build/THIRD_PARTY_NOTICES.generated
 cmake --install build
 CHROOT
