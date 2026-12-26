@@ -12,6 +12,9 @@
 #include "streaming/rendering/StreamSenderPacer.h"
 #include "streaming/rendering/WindowsPresentationObserver.h"
 #include "streaming/rendering/StreamFrameSnapshot.h"
+#ifdef OPENNOW_LINUX_GRAPHICS_OPENGL
+#include "streaming/rendering/OpenGLYuvRenderer.h"
+#endif
 
 #include <rhi/qrhi.h>
 #include <rhi/qrhi_platform.h>
@@ -146,6 +149,7 @@ public:
                 context.graphics_api = OPENNOW_STREAMER_GRAPHICS_API_OPENGL;
                 context.device = reinterpret_cast<void *>(rhi);
                 context.queue = reinterpret_cast<void *>(rhi);
+                qInfo("Linux RHI backend: OpenGL (QRhi::OpenGLES2); planar GPU upload and VA-API DRM decode");
                 break;
             }
 #endif
@@ -328,7 +332,7 @@ public:
 #endif
 #if defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
             case QRhi::OpenGLES2: {
-                status = m_runtime->readFrameRgba(frame, info, &m_openglRgba, &recorded);
+                status = m_runtime->readFramePlanes(frame, &m_openglPlanes);
                 break;
             }
 #endif
@@ -337,18 +341,25 @@ public:
                 return;
             }
             if (status == OPENNOW_STREAMER_OK && m_rhi->backend() == QRhi::OpenGLES2) {
+                QString error;
+                const GLuint texture = m_yuvRenderer.render(m_openglPlanes, &error);
+                if (!texture) {
+                    m_runtime->releaseFrame(frame);
+                    reportFailure(QStringLiteral("OpenGL YUV conversion failed: %1").arg(error));
+                    return;
+                }
                 m_preparedFrame = frame;
                 m_sourceGeneration = presentation.active ? presentation.generation : 0;
                 m_sourceSceneEpoch = presentation.scene_epoch;
-                m_sourceTimestampNs = recorded.presentation_time_ns;
+                m_sourceTimestampNs = m_openglPlanes.presentation_time_ns;
                 if (m_sourceColorSpace != OPENNOW_STREAMER_COLOR_SPACE_SDR709) {
                     resetFrameGeneration();
                     m_sourceColorSpace = OPENNOW_STREAMER_COLOR_SPACE_SDR709;
                 }
-                if (!m_textures.uploadFrame(commandBuffer, command.frame_slot,
-                        m_openglRgba, QSize(int(recorded.width), int(recorded.height)))) {
+                const QSize size(int(m_openglPlanes.width), int(m_openglPlanes.height));
+                if (!m_textures.importGlTexture(command.frame_slot, quintptr(texture), size)) {
                     m_runtime->releaseFrame(std::exchange(m_preparedFrame, nullptr));
-                    reportFailure(QStringLiteral("Could not upload the decoded RGBA frame into Qt's OpenGL texture: %1")
+                    reportFailure(QStringLiteral("Could not import the OpenGL YUV texture into Qt: %1")
                         .arg(m_textures.importFailure()));
                     return;
                 }
@@ -793,6 +804,9 @@ public:
     {
         if (std::exchange(m_presentingHdr, false)) HdrOutput::setHdrContent(false);
         tearDownResources(false, false, false);
+#ifdef OPENNOW_LINUX_GRAPHICS_OPENGL
+        m_yuvRenderer.release();
+#endif
     }
 
     void tearDownResources(bool ownRearm, bool deviceChanged, bool generationChanged)
@@ -949,7 +963,12 @@ private:
     std::atomic_int64_t m_arrivalDelta = 0;
     std::atomic<double> m_reportedRefreshRate = 0;
     OpenNowStreamerFrame *m_preparedFrame = nullptr;
+#ifdef OPENNOW_LINUX_GRAPHICS_OPENGL
+    OpenNowStreamerVideoPlanes m_openglPlanes{};
+    OpenGLYuvRenderer m_yuvRenderer;
+#else
     QByteArray m_openglRgba;
+#endif
     int m_stencilReference = 0;
     bool m_stencil = false;
     bool m_graphicsReady = false;

@@ -83,6 +83,7 @@ struct HardwareFormatSelection {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum VaapiDevicePolicy {
     Default,
+    ExplicitDrm,
     Require(super::vaapi_probe::VaapiDepth),
 }
 
@@ -92,6 +93,9 @@ fn vaapi_device_policy(
     pixel_format: PixelFormat,
 ) -> VaapiDevicePolicy {
     match (mode, pixel_format) {
+        (FfmpegMode::Vaapi, PixelFormat::Nv12) if codec == VideoCodec::H264 => {
+            VaapiDevicePolicy::ExplicitDrm
+        }
         (FfmpegMode::Vaapi, PixelFormat::P010) => {
             VaapiDevicePolicy::Require(super::vaapi_probe::VaapiDepth::TenBit420)
         }
@@ -238,6 +242,20 @@ impl FfmpegDecoder {
                     )
                 })?,
             ),
+            VaapiDevicePolicy::ExplicitDrm => {
+                if !super::vaapi_probe::drm_h264_supported() {
+                    return Err(Error::unavailable(
+                        Subsystem::VaApi,
+                        "VA-API DRM H.264 VLD unavailable on /dev/dri/renderD128; falling back to software decoding",
+                    ));
+                }
+                let driver = std::env::var("LIBVA_DRIVER_NAME").unwrap_or_else(|_| "default".to_owned());
+                eprintln!(
+                    "VA-API DRM opened {} (LIBVA_DRIVER_NAME={driver}) for H.264 VLD",
+                    super::vaapi_probe::DRM_DEVICE_PATH
+                );
+                Some(std::ffi::CString::new(super::vaapi_probe::DRM_DEVICE_PATH).expect("valid DRM path"))
+            }
             VaapiDevicePolicy::Default => None,
         };
         let device_path = vaapi_device
@@ -691,7 +709,7 @@ impl FfmpegDecoder {
         // plus a chroma interleave. swscale's bilinear scaler does the same
         // conversion with a much larger per-frame cost on CPUs that have no
         // hardware decoder.
-        let planes = if let Some(planes) = direct_cpu_nv12_planes(source)? {
+        let planes = if let Some(planes) = direct_cpu_planes(source)? {
             planes
         } else {
             let scaler_changed = self.scaler.as_ref().is_none_or(|scaler| {
@@ -963,6 +981,37 @@ fn software_decode_thread_count() -> i32 {
     cores.clamp(2, 4)
 }
 
+fn opengl_planar_requested() -> bool {
+    std::env::var("OPENNOW_LINUX_GRAPHICS_API").as_deref() == Ok("opengl")
+}
+
+fn direct_cpu_planes(source: &frame::Video) -> Result<Option<Vec<FramePlane>>> {
+    if opengl_planar_requested()
+        && matches!(source.format(), Pixel::YUV420P | Pixel::YUVJ420P)
+    {
+        return planar_yuv420p_planes(source).map(Some);
+    }
+    direct_cpu_nv12_planes(source)
+}
+
+fn planar_yuv420p_planes(source: &frame::Video) -> Result<Vec<FramePlane>> {
+    let width = usize::try_from(source.width()).unwrap_or(0);
+    let height = usize::try_from(source.height()).unwrap_or(0);
+    if width == 0 || height == 0 || width % 2 != 0 || height % 2 != 0 {
+        return Err(Error::backend(
+            Subsystem::Ffmpeg,
+            "YUV420P frame dimensions are invalid",
+        ));
+    }
+    let chroma_rows = height / 2;
+    let chroma_width = width / 2;
+    Ok(vec![
+        pack_plane(source.data(0), source.stride(0), width, height)?,
+        pack_plane(source.data(1), source.stride(1), chroma_width, chroma_rows)?,
+        pack_plane(source.data(2), source.stride(2), chroma_width, chroma_rows)?,
+    ])
+}
+
 fn direct_cpu_nv12_planes(source: &frame::Video) -> Result<Option<Vec<FramePlane>>> {
     let width = usize::try_from(source.width()).unwrap_or(0);
     let height = usize::try_from(source.height()).unwrap_or(0);
@@ -1016,7 +1065,7 @@ fn pack_plane(src: &[u8], stride: usize, row_bytes: usize, rows: usize) -> Resul
     let src_len = stride
         .checked_mul(rows)
         .ok_or_else(|| Error::backend(Subsystem::Ffmpeg, "decoded plane size overflow"))?;
-    let dst_len = row_bytes
+    let dst_len = stride
         .checked_mul(rows)
         .ok_or_else(|| Error::backend(Subsystem::Ffmpeg, "NV12 plane size overflow"))?;
     if src.len() < src_len {
@@ -1025,25 +1074,9 @@ fn pack_plane(src: &[u8], stride: usize, row_bytes: usize, rows: usize) -> Resul
             "decoded plane is shorter than its stride",
         ));
     }
-    let mut data = Vec::<u8>::with_capacity(dst_len);
-    unsafe {
-        let dst = data.as_mut_ptr();
-        if stride == row_bytes {
-            std::ptr::copy_nonoverlapping(src.as_ptr(), dst, dst_len);
-        } else {
-            for row in 0..rows {
-                std::ptr::copy_nonoverlapping(
-                    src.as_ptr().add(row * stride),
-                    dst.add(row * row_bytes),
-                    row_bytes,
-                );
-            }
-        }
-        data.set_len(dst_len);
-    }
     Ok(FramePlane {
-        data: Arc::from(data),
-        stride: row_bytes,
+        data: Arc::from(&src[..dst_len]),
+        stride,
         rows,
     })
 }
@@ -2023,7 +2056,7 @@ mod tests {
         );
         assert_eq!(
             vaapi_device_policy(VideoCodec::H264, FfmpegMode::Vaapi, PixelFormat::Nv12),
-            VaapiDevicePolicy::Default
+            VaapiDevicePolicy::ExplicitDrm
         );
         assert_eq!(
             vaapi_device_policy(VideoCodec::H265, FfmpegMode::Vulkan, PixelFormat::P010),

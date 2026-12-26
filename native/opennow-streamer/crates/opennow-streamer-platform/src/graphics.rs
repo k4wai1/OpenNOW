@@ -4,6 +4,44 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, ThreadId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GraphicsPlaneFormat {
+    Nv12,
+    Yuv420p,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GraphicsColorRange {
+    Limited,
+    Full,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GraphicsColorMatrix {
+    Bt601,
+    Bt709,
+    Bt2020,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct GraphicsPlaneRef {
+    pub data: *const u8,
+    pub stride: u32,
+    pub rows: u32,
+}
+
+#[derive(Debug, Clone)]
+pub struct GraphicsVideoPlanes {
+    pub width: u32,
+    pub height: u32,
+    pub format: GraphicsPlaneFormat,
+    pub color_range: GraphicsColorRange,
+    pub color_matrix: GraphicsColorMatrix,
+    pub presentation_time_ns: u64,
+    pub sequence: u64,
+    pub planes: [Option<GraphicsPlaneRef>; 3],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GraphicsApi {
     D3d11,
     Vulkan,
@@ -142,6 +180,10 @@ pub trait GraphicsFrame: Send + Sync + 'static {
         Ok(None)
     }
 
+    fn cpu_planes(&self) -> Result<Option<GraphicsVideoPlanes>, GraphicsFrameError> {
+        Ok(None)
+    }
+
     fn acquire(
         &self,
         _context: GraphicsContext,
@@ -164,6 +206,68 @@ pub trait GraphicsFrame: Send + Sync + 'static {
 impl GraphicsRenderResources for opennow_streamer_platform_linux::LinuxGpuRenderResources {
     fn retire(&self) -> Result<(), String> {
         self.retire().map_err(|error| error.to_string())
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+impl GraphicsFrame for opennow_streamer_platform_linux::LinuxOpenGLFrame {
+    fn info(&self) -> GraphicsFrameInfo {
+        GraphicsFrameInfo {
+            width: self.width(),
+            height: self.height(),
+            sequence: self.sequence(),
+            presentation_time_ns: self.presentation_time_ns(),
+        }
+    }
+
+    fn cpu_planes(&self) -> Result<Option<GraphicsVideoPlanes>, GraphicsFrameError> {
+        let planes = self.planes_view();
+        let format = match planes.format {
+            opennow_streamer_platform_linux::PixelFormat::Nv12 => GraphicsPlaneFormat::Nv12,
+            opennow_streamer_platform_linux::PixelFormat::I420 => GraphicsPlaneFormat::Yuv420p,
+            _ => {
+                return Err(GraphicsFrameError::Unsupported(
+                    "OpenGL planar presentation requires NV12 or YUV420P".to_owned(),
+                ))
+            }
+        };
+        let color_range = match planes.color_range {
+            opennow_streamer_platform_linux::ColorRange::Limited => GraphicsColorRange::Limited,
+            opennow_streamer_platform_linux::ColorRange::Full => GraphicsColorRange::Full,
+        };
+        let color_matrix = match planes.color_matrix {
+            opennow_streamer_platform_linux::ColorMatrix::Bt601 => GraphicsColorMatrix::Bt601,
+            opennow_streamer_platform_linux::ColorMatrix::Bt709 => GraphicsColorMatrix::Bt709,
+            opennow_streamer_platform_linux::ColorMatrix::Bt2020 => GraphicsColorMatrix::Bt2020,
+        };
+        let mut result = [None; 3];
+        for (index, plane) in planes.planes.iter().enumerate().take(3) {
+            result[index] = Some(GraphicsPlaneRef {
+                data: plane.data.as_ptr(),
+                stride: u32::try_from(plane.stride).unwrap_or(0),
+                rows: u32::try_from(plane.rows).unwrap_or(0),
+            });
+        }
+        Ok(Some(GraphicsVideoPlanes {
+            width: planes.width,
+            height: planes.height,
+            format,
+            color_range,
+            color_matrix,
+            presentation_time_ns: self.presentation_time_ns(),
+            sequence: self.sequence(),
+            planes: result,
+        }))
+    }
+
+    fn record(
+        &self,
+        _context: GraphicsContext,
+        _command: GraphicsRecordCommand,
+    ) -> Result<GraphicsRecordedFrame, GraphicsFrameError> {
+        Err(GraphicsFrameError::Unsupported(
+            "OpenGL frames use read_frame_planes instead of record_frame".to_owned(),
+        ))
     }
 }
 
@@ -646,6 +750,43 @@ impl RenderThreadGraphics {
         }
         output[..expected].copy_from_slice(&rgba);
         Ok(info)
+    }
+
+    pub fn read_planes(
+        &self,
+        frame: &GraphicsFrameToken,
+    ) -> Result<GraphicsVideoPlanes, GraphicsRuntimeError> {
+        if !Arc::ptr_eq(&self.inner, &frame.owner) {
+            return Err(GraphicsRuntimeError::StaleFrame);
+        }
+        let context = {
+            let mut scene = lock_scene(&self.inner.scene);
+            require_render_thread(&scene)?;
+            if frame.epoch != scene.epoch {
+                return Err(GraphicsRuntimeError::StaleFrame);
+            }
+            if frame.recorded.swap(true, Ordering::AcqRel) {
+                return Err(GraphicsRuntimeError::FrameAlreadyRecorded);
+            }
+            scene.retain_frame_resources(frame.frame.as_ref())?;
+            scene
+                .context
+                .ok_or(GraphicsRuntimeError::SceneGraphInactive)?
+        };
+        if context.api != GraphicsApi::Opengl {
+            return Err(GraphicsRuntimeError::InvalidContext(
+                "planar CPU frame access requires an OpenGL graphics context",
+            ));
+        }
+        frame
+            .frame
+            .cpu_planes()
+            .map_err(GraphicsRuntimeError::from)?
+            .ok_or_else(|| {
+                GraphicsRuntimeError::RecordUnsupported(
+                    "the decoded frame has no CPU 4:2:0 SDR planes".to_owned(),
+                )
+            })
     }
 
     /// The host must submit and drain all commands and release its imported

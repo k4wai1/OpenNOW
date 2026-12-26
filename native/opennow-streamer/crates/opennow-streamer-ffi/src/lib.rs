@@ -18,10 +18,10 @@ use opennow_streamer_hid::{
 };
 use opennow_streamer_platform::{
     CapturedInput, CapturedInputQueue, CursorUpdate, EmbeddedInputCapture, EmbeddedLocalAction,
-    EmbeddedRuntimeConfig, GraphicsApi, GraphicsContext, GraphicsFramePublisher,
-    GraphicsFrameToken, GraphicsRecordCommand, GraphicsRecordedFrame, GraphicsRuntimeError,
-    GraphicsTextureFormat, RenderThreadGraphics, SharedVulkanDevice, WindowsAdapterLuid,
-    create_embedded_runtime_with_config,
+    EmbeddedRuntimeConfig, GraphicsApi, GraphicsColorMatrix, GraphicsColorRange, GraphicsContext,
+    GraphicsFramePublisher, GraphicsFrameToken, GraphicsPlaneFormat, GraphicsRecordCommand,
+    GraphicsRecordedFrame, GraphicsRuntimeError, GraphicsTextureFormat, RenderThreadGraphics,
+    SharedVulkanDevice, WindowsAdapterLuid, create_embedded_runtime_with_config,
 };
 use opennow_streamer_protocol::log;
 use opennow_streamer_protocol::{Command, error};
@@ -381,6 +381,13 @@ pub const OPENNOW_STREAMER_TEXTURE_FORMAT_RGBA16F: u32 = 3;
 pub const OPENNOW_STREAMER_COLOR_SPACE_SDR709: u32 = 0;
 pub const OPENNOW_STREAMER_COLOR_SPACE_PQ2020: u32 = 1;
 pub const OPENNOW_STREAMER_COLOR_SPACE_HLG2020: u32 = 2;
+pub const OPENNOW_STREAMER_PLANE_FORMAT_NV12: u32 = 1;
+pub const OPENNOW_STREAMER_PLANE_FORMAT_YUV420P: u32 = 2;
+pub const OPENNOW_STREAMER_COLOR_RANGE_LIMITED: u32 = 1;
+pub const OPENNOW_STREAMER_COLOR_RANGE_FULL: u32 = 2;
+pub const OPENNOW_STREAMER_COLOR_MATRIX_BT601: u32 = 1;
+pub const OPENNOW_STREAMER_COLOR_MATRIX_BT709: u32 = 2;
+pub const OPENNOW_STREAMER_COLOR_MATRIX_BT2020: u32 = 3;
 pub const OPENNOW_STREAMER_LOCAL_ACTION_GUIDE: u32 = 1;
 pub const OPENNOW_STREAMER_LOCAL_ACTION_SCREENSHOT: u32 = 2;
 pub const OPENNOW_STREAMER_LOCAL_ACTION_RECORDING_TOGGLE: u32 = 3;
@@ -441,6 +448,27 @@ pub struct OpenNowStreamerRecordedFrame {
     pub frame_slot: u32,
     pub generation: u64,
     pub presentation_time_ns: u64,
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct OpenNowStreamerPlane {
+    pub data: *const u8,
+    pub stride: u32,
+    pub rows: u32,
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct OpenNowStreamerVideoPlanes {
+    pub width: u32,
+    pub height: u32,
+    pub format: u32,
+    pub color_range: u32,
+    pub color_matrix: u32,
+    pub presentation_time_ns: u64,
+    pub sequence: u64,
+    pub planes: [OpenNowStreamerPlane; 3],
 }
 
 pub struct OpenNowStreamerFrame {
@@ -2005,6 +2033,82 @@ pub unsafe extern "C" fn opennow_streamer_read_frame_rgba(
                 frame_slot: 0,
                 generation: 0,
                 presentation_time_ns: info.presentation_time_ns,
+            });
+        }
+        OpenNowStreamerStatus::Ok
+    })) {
+        Ok(status) => status,
+        Err(_) => OpenNowStreamerStatus::Panic,
+    }
+}
+
+#[unsafe(no_mangle)]
+/// Borrows the CPU YUV planes of an acquired frame for direct planar GPU upload.
+/// Plane pointers stay valid until `opennow_streamer_release_frame` is called.
+///
+/// # Safety
+///
+/// `frame` must be a live token acquired on the bound render thread; `output` must be non-null.
+pub unsafe extern "C" fn opennow_streamer_read_frame_planes(
+    handle: *const OpenNowStreamer,
+    frame: *const OpenNowStreamerFrame,
+    output: *mut OpenNowStreamerVideoPlanes,
+) -> OpenNowStreamerStatus {
+    match catch_unwind(AssertUnwindSafe(|| {
+        if handle.is_null() || frame.is_null() || output.is_null() {
+            return OpenNowStreamerStatus::NullPointer;
+        }
+        unsafe {
+            output.write(OpenNowStreamerVideoPlanes {
+                width: 0,
+                height: 0,
+                format: 0,
+                color_range: 0,
+                color_matrix: 0,
+                presentation_time_ns: 0,
+                sequence: 0,
+                planes: [OpenNowStreamerPlane::default(); 3],
+            });
+        }
+        let handle = unsafe { &*handle };
+        let frame = unsafe { &*frame };
+        let mut planes = match handle.graphics.read_planes(&frame.token) {
+            Ok(planes) => planes,
+            Err(error) => return graphics_status(error),
+        };
+        if planes.width == 0 || planes.height == 0 || planes.planes.iter().all(|p| p.is_none()) {
+            return OpenNowStreamerStatus::RenderFailed;
+        }
+        let mut out_planes = [OpenNowStreamerPlane::default(); 3];
+        for (index, plane) in planes.planes.iter_mut().enumerate() {
+            if let Some(plane) = plane.take() {
+                out_planes[index] = OpenNowStreamerPlane {
+                    data: plane.data,
+                    stride: plane.stride,
+                    rows: plane.rows,
+                };
+            }
+        }
+        unsafe {
+            output.write(OpenNowStreamerVideoPlanes {
+                width: planes.width,
+                height: planes.height,
+                format: match planes.format {
+                    GraphicsPlaneFormat::Nv12 => OPENNOW_STREAMER_PLANE_FORMAT_NV12,
+                    GraphicsPlaneFormat::Yuv420p => OPENNOW_STREAMER_PLANE_FORMAT_YUV420P,
+                },
+                color_range: match planes.color_range {
+                    GraphicsColorRange::Limited => OPENNOW_STREAMER_COLOR_RANGE_LIMITED,
+                    GraphicsColorRange::Full => OPENNOW_STREAMER_COLOR_RANGE_FULL,
+                },
+                color_matrix: match planes.color_matrix {
+                    GraphicsColorMatrix::Bt601 => OPENNOW_STREAMER_COLOR_MATRIX_BT601,
+                    GraphicsColorMatrix::Bt709 => OPENNOW_STREAMER_COLOR_MATRIX_BT709,
+                    GraphicsColorMatrix::Bt2020 => OPENNOW_STREAMER_COLOR_MATRIX_BT2020,
+                },
+                presentation_time_ns: planes.presentation_time_ns,
+                sequence: planes.sequence,
+                planes: out_planes,
             });
         }
         OpenNowStreamerStatus::Ok

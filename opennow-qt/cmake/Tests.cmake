@@ -1194,6 +1194,10 @@ if(BUILD_TESTING)
         BASE "shaders"
         FILES ${OPENNOW_STREAM_SHADERS}
     )
+    qt_add_resources(opennow-streamvideo-tests "opennow-stream-test-glsl330"
+        PREFIX "/opennow/opengl330"
+        FILES shaders/opengl_yuv330.vert shaders/opengl_yuv330.frag
+    )
     target_link_libraries(opennow-streamvideo-tests PRIVATE
         opennow-platform-input
         opennow-platform-hdr
@@ -1211,6 +1215,7 @@ if(BUILD_TESTING)
             tests/tst_nativeframegeneration.cpp
             ${OPENNOW_STREAM_RUNTIME_SOURCES}
             src/streaming/rendering/NativeStreamRenderCallback.cpp
+            src/streaming/rendering/OpenGLYuvRenderer.cpp
             src/streaming/rendering/HdrOutput.cpp
             src/streaming/rendering/StreamFrameInterpolator.cpp
             src/streaming/rendering/FlyHighNetwork.cpp
@@ -1225,6 +1230,9 @@ if(BUILD_TESTING)
         add_dependencies(opennow-nativeframegeneration-tests opennow-streamer-ffi-build)
         qt_add_shaders(opennow-nativeframegeneration-tests "opennow-native-framegen-test-shaders"
             PREFIX "/opennow/shaders" BASE "shaders" FILES ${OPENNOW_STREAM_SHADERS})
+        qt_add_resources(opennow-nativeframegeneration-tests "opennow-native-framegen-glsl330"
+            PREFIX "/opennow/opengl330"
+            FILES shaders/opengl_yuv330.vert shaders/opengl_yuv330.frag)
         if(OPENNOW_XVFB_RUN)
             add_test(NAME opennow-nativeframegeneration-tests
                 COMMAND "${OPENNOW_XVFB_RUN}" -a "$<TARGET_FILE:opennow-nativeframegeneration-tests>" -o -,txt

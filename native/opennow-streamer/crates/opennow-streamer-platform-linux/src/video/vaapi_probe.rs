@@ -4,6 +4,10 @@ use std::os::fd::AsRawFd;
 
 use crate::{VaapiColorSupport, VideoCodec};
 
+const VA_PROFILE_H264_BASELINE: c_int = 5;
+const VA_PROFILE_H264_MAIN: c_int = 6;
+const VA_PROFILE_H264_HIGH: c_int = 7;
+const VA_PROFILE_H264_STEREO_HIGH: c_int = 22;
 const VA_PROFILE_HEVC_MAIN: c_int = 17;
 const VA_PROFILE_HEVC_MAIN10: c_int = 18;
 const VA_PROFILE_AV1_PROFILE0: c_int = 32;
@@ -12,6 +16,7 @@ const VA_CONFIG_ATTRIB_RT_FORMAT: c_int = 0;
 const VA_RT_FORMAT_YUV420: u32 = 0x1;
 const VA_RT_FORMAT_YUV420_10: u32 = 0x100;
 const RENDER_NODE_RANGE: std::ops::Range<u32> = 128..192;
+pub(crate) const DRM_DEVICE_PATH: &str = "/dev/dri/renderD128";
 
 #[repr(C)]
 struct ConfigAttribute {
@@ -210,6 +215,26 @@ pub(crate) fn color_support(codec: VideoCodec) -> VaapiColorSupport {
             .position(|query| *query == (profile, rt_format))
             .is_some_and(|index| answers[index].get())
     })
+}
+
+pub(crate) fn drm_h264_supported() -> bool {
+    let Some(library) = VaapiLibrary::load() else {
+        eprintln!("VA-API DRM: libva.so.2 or libva-drm.so.2 could not be loaded");
+        return false;
+    };
+    let Some(display) = library.display(DRM_DEVICE_PATH) else {
+        eprintln!("VA-API DRM: vaGetDisplayDRM({DRM_DEVICE_PATH}) or vaInitialize failed");
+        return false;
+    };
+    let profiles = [
+        VA_PROFILE_H264_BASELINE,
+        VA_PROFILE_H264_MAIN,
+        VA_PROFILE_H264_HIGH,
+        VA_PROFILE_H264_STEREO_HIGH,
+    ];
+    profiles
+        .iter()
+        .any(|profile| display.supports(*profile, VA_RT_FORMAT_YUV420))
 }
 
 pub(crate) fn device_for_profile(codec: VideoCodec, depth: VaapiDepth) -> Option<CString> {

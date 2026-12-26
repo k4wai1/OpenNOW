@@ -129,10 +129,10 @@ public:
         return true;
     }
 
-    bool uploadFrame(QRhiCommandBuffer *cb, size_t slot, const QByteArray &rgba, const QSize &size)
+    bool importGlTexture(size_t slot, quintptr textureId, const QSize &size)
     {
         m_importFailure.clear();
-        if (slot >= m_imports.size() || !cb) {
+        if (slot >= m_imports.size() || textureId == 0) {
             m_importFailure = QStringLiteral("slot %1").arg(slot);
             return false;
         }
@@ -140,34 +140,26 @@ public:
             m_importFailure = QStringLiteral("renderer not prepared");
             return false;
         }
-        if (rgba.size() != qsizetype(size.width()) * qsizetype(size.height()) * 4) {
-            m_importFailure = QStringLiteral("rgba size");
-            return false;
-        }
+        QRhiTexture::NativeTexture native{};
+        native.object = textureId;
         auto &entry = m_imports[slot];
         if (!entry.texture || entry.format != QRhiTexture::RGBA8
             || entry.texture->pixelSize() != size) {
             m_fsr.forgetSource(entry.texture.get());
             entry.bindings.reset();
             entry.texture.reset(m_rhi->newTexture(QRhiTexture::RGBA8, size, 1));
-            if (!entry.texture->create()) {
+            if (!entry.texture->createFrom(native)) {
                 entry.texture.reset();
-                m_importFailure = QStringLiteral("texture");
+                m_importFailure = QStringLiteral("createFrom");
                 return false;
             }
-            entry.resource = 0;
+            entry.resource = textureId;
             entry.format = QRhiTexture::RGBA8;
         }
         if (!ensureSlotBindings(slot, entry.texture.get())) {
             m_importFailure = QStringLiteral("bindings");
             return false;
         }
-        auto *updates = m_rhi->nextResourceUpdateBatch();
-        QRhiTextureUploadDescription description;
-        description.setEntries({QRhiTextureUploadEntry(
-            0, 0, QRhiTextureSubresourceUploadDescription(rgba))});
-        updates->uploadTexture(entry.texture.get(), description);
-        cb->resourceUpdate(updates);
         m_currentSlot = slot;
         m_externalSlot = -1;
         ensurePipelines();

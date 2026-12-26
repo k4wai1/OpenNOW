@@ -240,6 +240,7 @@ NativeStreamRuntime::NativeStreamRuntime(QObject *parent,
                               &opennow_streamer_acquire_latest_frame,
                               &opennow_streamer_record_frame,
                               &opennow_streamer_read_frame_rgba,
+                              &opennow_streamer_read_frame_planes,
                               &opennow_streamer_release_frame,
                               &opennow_streamer_scene_graph_shutdown,
                               &opennow_streamer_submit_key,
@@ -861,6 +862,16 @@ OpenNowStreamerStatus NativeStreamRuntime::readFrameRgba(OpenNowStreamerFrame *f
     else
         rgba->clear();
     return result;
+}
+
+OpenNowStreamerStatus NativeStreamRuntime::readFramePlanes(OpenNowStreamerFrame *frame,
+    OpenNowStreamerVideoPlanes *planes)
+{
+    if (!frame || !planes) return OPENNOW_STREAMER_NULL_POINTER;
+    *planes = {};
+    const std::shared_lock lock(d->handleMutex);
+    if (!d->handle || !d->api.readFramePlanes) return OPENNOW_STREAMER_CLOSED;
+    return d->api.readFramePlanes(d->handle, frame, planes);
 }
 
 OpenNowStreamerStatus NativeStreamRuntime::recordLatestFrame(

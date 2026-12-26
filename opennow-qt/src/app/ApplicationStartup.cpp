@@ -140,12 +140,16 @@ static int runApplicationSession(int argc, char *argv[], QString &restartExecuta
 #elif defined(Q_OS_MACOS)
     QQuickWindow::setGraphicsApi(QSGRendererInterface::Metal);
 #elif defined(Q_OS_LINUX) && defined(OPENNOW_LINUX_GRAPHICS_OPENGL)
-    // OpenGL presentation path uses a QRhi RGBA8 texture upload and the FFmpeg CPU
-    // NV12 decoder, avoiding Vulkan/Lavapipe and DMA-BUF import on older GPUs.
+    // OpenGL presentation path uploads planar Y/UV textures to the GPU and converts
+    // YUV->RGB in a GLSL 330 shader. H.264 uses VA-API over DRM (/dev/dri/renderD128,
+    // LIBVA_DRIVER_NAME=i965) with a clean fallback to FFmpeg software decoding.
     QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
     qputenv("QSG_RHI_BACKEND", "opengl");
-    qputenv("OPENNOW_NATIVE_VIDEO_BACKEND", "software");
-    qInfo("Linux graphics API: OpenGL; video backend: software (CPU NV12)");
+    qputenv("OPENNOW_LINUX_GRAPHICS_API", "opengl");
+    qputenv("OPENNOW_NATIVE_VIDEO_BACKEND", "vaapi");
+    if (qEnvironmentVariableIsEmpty("LIBVA_DRIVER_NAME"))
+        qputenv("LIBVA_DRIVER_NAME", "i965");
+    qInfo("Linux graphics API: OpenGL 3.3; video backend: VA-API DRM (i965) for H.264, software fallback");
 #elif defined(Q_OS_LINUX) || (defined(Q_OS_FREEBSD) && QT_CONFIG(vulkan))
     // FreeBSD keeps Qt's default API when Qt was built without Vulkan, instead of selecting a
     // renderer that does not exist. NO_SOFT_RENDERING still rejects such a build below.

@@ -48,6 +48,13 @@ extern "C" {
 #define OPENNOW_STREAMER_COLOR_SPACE_SDR709 0u
 #define OPENNOW_STREAMER_COLOR_SPACE_PQ2020 1u
 #define OPENNOW_STREAMER_COLOR_SPACE_HLG2020 2u
+#define OPENNOW_STREAMER_PLANE_FORMAT_NV12 1u
+#define OPENNOW_STREAMER_PLANE_FORMAT_YUV420P 2u
+#define OPENNOW_STREAMER_COLOR_RANGE_LIMITED 1u
+#define OPENNOW_STREAMER_COLOR_RANGE_FULL 2u
+#define OPENNOW_STREAMER_COLOR_MATRIX_BT601 1u
+#define OPENNOW_STREAMER_COLOR_MATRIX_BT709 2u
+#define OPENNOW_STREAMER_COLOR_MATRIX_BT2020 3u
 
 #define OPENNOW_STREAMER_LOCAL_ACTION_GUIDE 1u
 #define OPENNOW_STREAMER_LOCAL_ACTION_SCREENSHOT 2u
@@ -234,6 +241,23 @@ typedef struct OpenNowStreamerRecordedFrame {
     uint64_t generation;
     uint64_t presentation_time_ns;
 } OpenNowStreamerRecordedFrame;
+
+typedef struct OpenNowStreamerPlane {
+    const uint8_t *data;
+    uint32_t stride;
+    uint32_t rows;
+} OpenNowStreamerPlane;
+
+typedef struct OpenNowStreamerVideoPlanes {
+    uint32_t width;
+    uint32_t height;
+    uint32_t format;
+    uint32_t color_range;
+    uint32_t color_matrix;
+    uint64_t presentation_time_ns;
+    uint64_t sequence;
+    OpenNowStreamerPlane planes[3];
+} OpenNowStreamerVideoPlanes;
 
 typedef struct OpenNowStreamerPresentationConfig {
     uint32_t version;
@@ -463,6 +487,11 @@ OpenNowStreamerStatus opennow_streamer_read_frame_rgba(
     uint8_t *rgba,
     size_t rgba_capacity,
     OpenNowStreamerRecordedFrame *output);
+
+OpenNowStreamerStatus opennow_streamer_read_frame_planes(
+    const OpenNowStreamer *handle,
+    const OpenNowStreamerFrame *frame,
+    OpenNowStreamerVideoPlanes *output);
 
 OpenNowStreamerStatus opennow_streamer_release_frame(OpenNowStreamerFrame *frame);
 

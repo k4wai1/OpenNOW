@@ -3650,14 +3650,21 @@ fn run_embedded_linux_monitor(
                     });
                 }
                 if let Some(lease) = publisher.context() {
-                    match producer
-                        .frame(decoded)
-                        .map_err(|error| error.to_string())
-                        .and_then(|frame| {
-                            publisher
-                                .publish(lease, Arc::new(frame))
-                                .map_err(|error| error.to_string())
-                        }) {
+                    let published = if lease.context().api == crate::GraphicsApi::Opengl {
+                        opennow_streamer_platform_linux::LinuxOpenGLFrame::new(decoded)
+                            .map(|frame| Arc::new(frame) as Arc<dyn crate::GraphicsFrame>)
+                            .map_err(|error| error.to_string())
+                    } else {
+                        producer
+                            .frame(decoded)
+                            .map(|frame| Arc::new(frame) as Arc<dyn crate::GraphicsFrame>)
+                            .map_err(|error| error.to_string())
+                    };
+                    match published.and_then(|frame| {
+                        publisher
+                            .publish(lease, frame)
+                            .map_err(|error| error.to_string())
+                    }) {
                         Ok(_) if !playback_started => {
                             playback_started = true;
                             let _ = shared.feedback.send(MediaFeedback::PlaybackStarted {

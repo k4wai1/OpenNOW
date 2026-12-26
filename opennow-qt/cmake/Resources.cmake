@@ -22,6 +22,10 @@ qt_add_shaders(opennow-qt "opennow-stream-shaders"
     BASE "shaders"
     FILES ${OPENNOW_STREAM_SHADERS}
 )
+qt_add_resources(opennow-qt "opennow-opengl330-shaders"
+    PREFIX "/opennow/opengl330"
+    FILES shaders/opengl_yuv330.vert shaders/opengl_yuv330.frag
+)
 function(opennow_add_fsr_shaders target)
     qt_add_shaders(${target} "${target}-fsr-shaders"
         PREFIX "/opennow/shaders" BASE "shaders"

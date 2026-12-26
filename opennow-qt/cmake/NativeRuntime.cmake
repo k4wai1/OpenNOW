@@ -138,7 +138,11 @@ if(CMAKE_SYSTEM_NAME MATCHES "^(Linux|FreeBSD)$")
     # configuration now shares one cargo profile directory, so this feature has
     # to stay unconditional: gating it on Release would make each Debug/Release
     # switch rebuild the vendored FFmpeg instead of paying for it once.
-    if(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
+option(OPENNOW_FFMPEG_SYSTEM "Link the distribution FFmpeg libraries instead of building the vendored copy" OFF)
+    if(OPENNOW_FFMPEG_SYSTEM)
+        list(APPEND OPENNOW_STREAMER_CARGO_FEATURE_ARGS
+            --features linux-ffmpeg,linux-vaapi)
+    elseif(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
         # FreeBSD packages link the system FFmpeg instead of building the vendored copy.
         list(APPEND OPENNOW_STREAMER_CARGO_FEATURE_ARGS
             --features linux-ffmpeg,linux-vaapi)

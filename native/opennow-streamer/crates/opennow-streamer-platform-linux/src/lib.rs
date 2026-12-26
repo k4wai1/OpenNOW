@@ -19,6 +19,8 @@ mod frame_producer;
 #[cfg(all(any(target_os = "linux", target_os = "freebsd"), feature = "vulkan"))]
 mod presentation;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+mod opengl_frame;
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod queue;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod session;
@@ -54,6 +56,8 @@ pub use format::{
     DmaBufFrame, DmaBufLayer, DmaBufObject, DmaBufPlane, EncodedVideoFrame, FramePlane,
     PixelFormat, StreamFormat, VideoCodec, VulkanImage, VulkanVideoFrame,
 };
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+pub use opengl_frame::{CpuPlanesView, LinuxOpenGLFrame};
 #[cfg(all(any(target_os = "linux", target_os = "freebsd"), feature = "vulkan"))]
 pub use frame_producer::{
     CpuNv12Frame, GpuTextureFormat, ImportedNv12Frame, LinuxFrameProducer, LinuxGpuFrame,
