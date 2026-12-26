@@ -775,6 +775,7 @@ impl FfmpegDecoder {
     }
 }
 
+#[cfg(feature = "vulkan")]
 fn map_vulkan_frame_direct(
     decoded: &frame::Video,
     fallback_timestamp_us: u64,
@@ -906,6 +907,18 @@ fn map_vulkan_frame_direct(
     };
     output.validate()?;
     Ok(output)
+}
+
+#[cfg(not(feature = "vulkan"))]
+fn map_vulkan_frame_direct(
+    _decoded: &frame::Video,
+    _fallback_timestamp_us: u64,
+    _metadata: StreamFormat,
+) -> Result<DecodedVideoFrame> {
+    Err(Error::unavailable(
+        Subsystem::Ffmpeg,
+        "Vulkan Video is disabled in this build",
+    ))
 }
 
 fn vulkan_cpu_nv12_fallback(
