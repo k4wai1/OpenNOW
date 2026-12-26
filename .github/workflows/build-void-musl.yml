@@ -56,7 +56,7 @@ jobs:
             cp /etc/resolv.conf /void/etc/resolv.conf
             cp /etc/hosts /void/etc/hosts
             mkdir -p /void/workspace/pkgconfig /void/workspace/staticlib
-            cat > /void/workspace/pkgconfig/opus.pc <<'PC'
+            cat > /void/workspace/pkgconfig/opus.pc <<PC
             prefix=/usr
             libdir=/usr/lib
             includedir=/usr/include
