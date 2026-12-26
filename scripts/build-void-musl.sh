@@ -38,7 +38,7 @@ set -eu
 cd /workspace
 tar -xzf opus.tar.gz
 cd opus-1.6.1
-./configure --enable-static --disable-shared --prefix=/usr >/workspace/opus-configure.log 2>&1
+CFLAGS=-fPIC ./configure --enable-static --disable-shared --prefix=/usr >/workspace/opus-configure.log 2>&1
 make -j2 >/workspace/opus-build.log 2>&1
 mkdir -p /workspace/opus-static
 cp .libs/libopus.a /workspace/opus-static/libopus.a
@@ -57,7 +57,7 @@ cmake --build build -j2 < /dev/null
 cmake --install build
 CHROOT
 chmod 0755 /void/workspace/build.sh
-chroot /void /workspace/build.sh
+chroot /void /workspace/build.sh < /dev/null
 
 STAGE=/void/stage/opennow-void-musl-opengl-x86_64
 mkdir -p "$STAGE/bin" "$STAGE/lib/qt6"
