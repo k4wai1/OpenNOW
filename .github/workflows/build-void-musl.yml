@@ -41,7 +41,7 @@ jobs:
             cp /var/db/xbps/keys/*.plist /void/var/db/xbps/keys/
             xbps-install -r /void -S -y xbps
             /void/usr/bin/xbps-install -r /void -S -y \
-              bash cmake gcc g++ musl-devel pkgconf make patch tar perl python3 git \
+              bash cmake gcc musl-devel pkgconf make patch tar perl python3 git \
               qt6-base-devel qt6-declarative-devel qt6-multimedia-devel qt6-shadertools-devel \
               qt6-wayland qt6-x11 sdl3-devel \
               ffmpeg6-devel libva-devel libdrm-devel mesa-devel \
