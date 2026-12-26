@@ -52,6 +52,7 @@ cmake -S opennow-qt -B build \
         --features linux-ffmpeg,linux-vaapi --release </dev/null)
 (cd native/opennow-core && \
     cargo build --target-dir /host/build/rust-target --release </dev/null)
+cmake --build build --target opennow-qt_autogen -j1 </dev/null
 cmake --build build --target opennow-qt/fast -j1 </dev/null
 cp THIRD_PARTY_NOTICES build/THIRD_PARTY_NOTICES.generated
 cmake --install build
