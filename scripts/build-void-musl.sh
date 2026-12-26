@@ -13,7 +13,7 @@ printf 'repository=https://repo-default.voidlinux.org/current/musl\n' > /void/et
 cp /var/db/xbps/keys/*.plist /void/var/db/xbps/keys/
 xbps-install -r /void -S -y xbps
 /void/usr/bin/xbps-install -r /void -S -y \
-    base-files base-devel bash dash coreutils findutils grep sed shadow gzip \
+    base-files base-devel bash dash coreutils diffutils findutils grep sed shadow gzip \
     cmake gcc musl-devel pkgconf make patch tar perl python3 git \
     qt6-base-devel qt6-base-private-devel \
     qt6-declarative-devel qt6-declarative-private-devel \
@@ -40,8 +40,10 @@ tar -xzf opus.tar.gz
 cd opus-1.6.1
 ./configure --enable-static --disable-shared --prefix=/usr >/workspace/opus-configure.log 2>&1
 make -j2 >/workspace/opus-build.log 2>&1
-cp .libs/libopus.a /usr/lib/libopus.a
+mkdir -p /workspace/opus-static
+cp .libs/libopus.a /workspace/opus-static/libopus.a
 cd /workspace
+export RUSTFLAGS="-L native=/workspace/opus-static ${RUSTFLAGS:-}"
 export PKG_CONFIG_PATH=/usr/lib/pkgconfig:/usr/share/pkgconfig
 export LIBCLANG_PATH=/usr/lib
 export LIBVA_DRIVER_NAME=i965
