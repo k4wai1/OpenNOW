@@ -25,10 +25,22 @@ pub fn dispatch(
 
 fn apply(settings: &mut SettingsStore, method: &str, params: &Value) -> DispatchResult {
     match method {
-        "settings.get" => Ok((
-            json!({"settings":settings.all(), "keyboardLayouts":crate::language::keyboard_choices()}),
-            None,
-        )),
+        "settings.get" => {
+            let mut current = settings.all();
+            if let Ok(forced) = std::env::var("OPENNOW_NATIVE_VIDEO_BACKEND") {
+                let forced = forced.trim().to_ascii_lowercase();
+                if matches!(
+                    forced.as_str(),
+                    "auto" | "software" | "ffmpeg" | "vaapi" | "vulkan" | "cuda" | "v4l2"
+                ) {
+                    current["nativeVideoBackend"] = json!(forced);
+                }
+            }
+            Ok((
+                json!({"settings":current, "keyboardLayouts":crate::language::keyboard_choices()}),
+                None,
+            ))
+        }
         "settings.set" => {
             let key = params["key"].as_str().ok_or((
                 "invalid_params".to_owned(),
