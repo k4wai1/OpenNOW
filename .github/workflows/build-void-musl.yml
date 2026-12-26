@@ -45,7 +45,7 @@ jobs:
               qt6-base-devel qt6-base-private-devel qt6-declarative-devel qt6-declarative-private-devel \
               qt6-multimedia-devel qt6-shadertools-devel \
               qt6-wayland-devel qt6-gui SDL3-devel \
-              ffmpeg6-devel libva-devel libdrm-devel MesaLib-devel libgbm-devel \
+              ffmpeg6-devel libva-devel libdrm-devel MesaLib-devel libgbm-devel opus-devel \
               wayland-devel wayland-protocols libX11-devel libxkbcommon-devel \
               alsa-lib-devel dbus-devel libsecret-devel libclang18 clang18-devel nasm \
               rust cargo
@@ -58,7 +58,21 @@ jobs:
             chroot /void /bin/sh -c "
               set -eu
               cd /workspace
-              export PKG_CONFIG_PATH=/usr/lib/pkgconfig:/usr/share/pkgconfig
+              mkdir -p pkgconfig staticlib
+              cat > pkgconfig/opus.pc <<EOF
+              prefix=/usr
+              libdir=/usr/lib
+              includedir=/usr/include
+              Name: opus
+              Description: Opus codec (dynamic)
+              Version: 1.6.1
+              Libs: -L/workspace/staticlib -L/usr/lib -lopus
+              Cflags: -I\${includedir}/opus
+              EOF
+              : > staticlib/empty.c
+              cc -c staticlib/empty.c -o staticlib/empty.o
+              ar rcs staticlib/libopus.a staticlib/empty.o
+              export PKG_CONFIG_PATH=/workspace/pkgconfig:/usr/lib/pkgconfig:/usr/share/pkgconfig
               export LIBCLANG_PATH=/usr/lib
               export LIBVA_DRIVER_NAME=i965
               cmake -S opennow-qt -B build \
