@@ -13,7 +13,7 @@ printf 'repository=https://repo-default.voidlinux.org/current/musl\n' > /void/et
 cp /var/db/xbps/keys/*.plist /void/var/db/xbps/keys/
 xbps-install -r /void -S -y xbps
 /void/usr/bin/xbps-install -r /void -S -y \
-    base-files bash dash coreutils findutils grep shadow gzip \
+    base-files base-devel bash dash coreutils findutils grep shadow gzip \
     cmake gcc musl-devel pkgconf make patch tar perl python3 git \
     qt6-base-devel qt6-base-private-devel \
     qt6-declarative-devel qt6-declarative-private-devel \
