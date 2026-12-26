@@ -6,7 +6,7 @@ export XBPS_ARCH=x86_64-musl
 rm -f /etc/xbps.d/*
 printf 'repository=https://repo-default.voidlinux.org/current/musl\n' > /etc/xbps.d/00-repository-main.conf
 xbps-install -Suy xbps
-xbps-install -S -y bash tar
+xbps-install -S -y bash tar curl
 
 mkdir -p /void/etc/xbps.d /void/var/db/xbps/keys
 printf 'repository=https://repo-default.voidlinux.org/current/musl\n' > /void/etc/xbps.d/00-repository-main.conf
@@ -25,31 +25,24 @@ xbps-install -r /void -S -y xbps
     rust cargo
 
 rm -rf /void/workspace
-mkdir -p /void/workspace /void/workspace/pkgconfig /void/workspace/staticlib
+mkdir -p /void/workspace
 cp -a /host/. /void/workspace/
 ln -sfn usr/bin /void/bin
 cp /etc/resolv.conf /void/etc/resolv.conf
 cp /etc/hosts /void/etc/hosts
-
-cat > /void/workspace/pkgconfig/opus.pc <<'PC'
-prefix=/usr
-libdir=/usr/lib
-includedir=/usr/include
-Name: opus
-Description: Opus codec dynamic
-Version: 1.6.1
-Libs: -L/workspace/staticlib -L/usr/lib -lopus
-Cflags: -I/usr/include/opus
-PC
+curl -fsSL -o /void/workspace/opus.tar.gz https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz
 
 cat > /void/workspace/build.sh <<'CHROOT'
 #!/bin/sh
 set -eu
 cd /workspace
-: > staticlib/empty.c
-cc -c staticlib/empty.c -o staticlib/empty.o
-ar rcs staticlib/libopus.a staticlib/empty.o
-export PKG_CONFIG_PATH=/workspace/pkgconfig:/usr/lib/pkgconfig:/usr/share/pkgconfig
+tar -xzf opus.tar.gz
+cd opus-1.6.1
+./configure --enable-static --disable-shared --prefix=/usr >/dev/null
+make -j2 >/dev/null
+cp .libs/libopus.a /usr/lib/libopus.a
+cd /workspace
+export PKG_CONFIG_PATH=/usr/lib/pkgconfig:/usr/share/pkgconfig
 export LIBCLANG_PATH=/usr/lib
 export LIBVA_DRIVER_NAME=i965
 cmake -S opennow-qt -B build \
