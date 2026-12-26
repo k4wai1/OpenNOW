@@ -12,11 +12,9 @@ cc = "1"
 default = []
 hardware-only = ["opennow-streamer-platform-linux/hardware-only"]
 test-runtime = []
-linux-vulkan = ["opennow-streamer-platform-linux/vulkan"]
-linux-vaapi = ["linux-vulkan", "opennow-streamer-platform-linux/vaapi"]
-linux-ffmpeg = ["linux-vulkan", "opennow-streamer-platform-linux/ffmpeg"]
-linux-ffmpeg-bundled = ["linux-vulkan", "opennow-streamer-platform-linux/ffmpeg-bundled"]
-linux-opengl = ["opennow-streamer-platform-linux/ffmpeg", "opennow-streamer-platform-linux/vaapi"]
+linux-vaapi = ["opennow-streamer-platform-linux/vaapi"]
+linux-ffmpeg = ["opennow-streamer-platform-linux/ffmpeg"]
+linux-ffmpeg-bundled = ["opennow-streamer-platform-linux/ffmpeg-bundled"]
 
 [dependencies]
 base64.workspace = true
@@ -58,7 +56,7 @@ windows-sys = { version = "0.61", features = [
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
 libc = "0.2"
-opennow-streamer-platform-linux = { path = "../opennow-streamer-platform-linux", default-features = false }
+opennow-streamer-platform-linux = { path = "../opennow-streamer-platform-linux" }
 raw-window-handle = "0.6"
 x11-dl = "2.21"
 

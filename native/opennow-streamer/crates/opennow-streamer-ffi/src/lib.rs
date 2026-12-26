@@ -243,10 +243,7 @@ pub unsafe extern "C" fn opennow_streamer_vulkan_device_create(
             return OpenNowStreamerStatus::NullPointer;
         }
         unsafe { output.write(ptr::null_mut()) };
-        #[cfg(all(
-            any(target_os = "linux", target_os = "freebsd"),
-            feature = "linux-vulkan"
-        ))]
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         {
             let device = match SharedVulkanDevice::create() {
                 Ok(device) => device,
@@ -279,10 +276,7 @@ pub unsafe extern "C" fn opennow_streamer_vulkan_device_create(
             };
             OpenNowStreamerStatus::Ok
         }
-        #[cfg(not(all(
-            any(target_os = "linux", target_os = "freebsd"),
-            feature = "linux-vulkan"
-        )))]
+        #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
         OpenNowStreamerStatus::GraphicsUnavailable
     })) {
         Ok(status) => status,
@@ -304,10 +298,7 @@ pub unsafe extern "C" fn opennow_streamer_vulkan_device_info(
         if handle.is_null() || output.is_null() {
             return OpenNowStreamerStatus::NullPointer;
         }
-        #[cfg(all(
-            any(target_os = "linux", target_os = "freebsd"),
-            feature = "linux-vulkan"
-        ))]
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         {
             let info = unsafe { &*handle }.device.info();
             unsafe {
@@ -325,10 +316,7 @@ pub unsafe extern "C" fn opennow_streamer_vulkan_device_info(
             }
             OpenNowStreamerStatus::Ok
         }
-        #[cfg(not(all(
-            any(target_os = "linux", target_os = "freebsd"),
-            feature = "linux-vulkan"
-        )))]
+        #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
         OpenNowStreamerStatus::GraphicsUnavailable
     })) {
         Ok(status) => status,

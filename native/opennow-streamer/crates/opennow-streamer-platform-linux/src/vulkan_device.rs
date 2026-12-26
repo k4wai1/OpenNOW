@@ -3,6 +3,60 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::{Error, PixelFormat, Result, Subsystem, VideoCodec};
 
+#[cfg(not(feature = "ffmpeg_6_1"))]
+type VulkanQueueFamily = ffmpeg_next::ffi::AVVulkanDeviceQueueFamily;
+
+#[cfg(feature = "ffmpeg_6_1")]
+#[derive(Debug, Clone, Copy)]
+struct VulkanQueueFamily {
+    idx: std::ffi::c_int,
+    num: std::ffi::c_int,
+    flags: std::ffi::c_int,
+    video_caps: u32,
+}
+
+#[cfg(not(feature = "ffmpeg_6_1"))]
+fn ffmpeg_queue_families(
+    vulkan: &ffmpeg_next::ffi::AVVulkanDeviceContext,
+    limit: usize,
+) -> Vec<VulkanQueueFamily> {
+    vulkan.qf[..usize::try_from(vulkan.nb_qf).unwrap_or(0).min(limit)].to_vec()
+}
+
+#[cfg(feature = "ffmpeg_6_1")]
+fn ffmpeg_queue_families(
+    vulkan: &ffmpeg_next::ffi::AVVulkanDeviceContext,
+    _limit: usize,
+) -> Vec<VulkanQueueFamily> {
+    let index = vulkan.queue_family_index;
+    if index < 0 {
+        return Vec::new();
+    }
+    vec![VulkanQueueFamily {
+        idx: index,
+        num: vulkan.nb_graphics_queues.max(1),
+        flags: ash::vk::QueueFlags::GRAPHICS.as_raw() as std::ffi::c_int,
+        video_caps: 0,
+    }]
+}
+
+#[cfg(not(feature = "ffmpeg_6_1"))]
+fn write_ffmpeg_queue_families(
+    vulkan: &mut ffmpeg_next::ffi::AVVulkanDeviceContext,
+    families: &[VulkanQueueFamily],
+) {
+    vulkan.nb_qf = families.len() as std::ffi::c_int;
+    vulkan.qf[..families.len()].copy_from_slice(families);
+}
+
+#[cfg(feature = "ffmpeg_6_1")]
+fn write_ffmpeg_queue_families(
+    _vulkan: &mut ffmpeg_next::ffi::AVVulkanDeviceContext,
+    _families: &[VulkanQueueFamily],
+) {
+}
+
+
 #[derive(Debug, Clone, Copy)]
 pub struct VulkanDeviceInfo {
     pub instance: usize,
@@ -577,10 +631,9 @@ mod implementation {
             vk::api_version_minor(properties.api_version),
             vk::api_version_patch(properties.api_version)
         );
-        let mut families = vulkan.qf[..usize::try_from(vulkan.nb_qf).unwrap_or(0).min(64)].to_vec();
+        let mut families = ffmpeg_queue_families(vulkan, 64);
         let (family, reserved, copy_family) = reserve_graphics_queue(&mut families)?;
-        vulkan.nb_qf = families.len() as i32;
-        vulkan.qf[..families.len()].copy_from_slice(&families);
+        write_ffmpeg_queue_families(vulkan, &families);
         eprintln!(
             "embedded Vulkan Qt queue={family}:{reserved}, native copy queue={copy_family}:0, native families={:?}",
             families
@@ -695,7 +748,7 @@ mod implementation {
     }
 
     fn reserve_graphics_queue(
-        families: &mut Vec<ffi::AVVulkanDeviceQueueFamily>,
+        families: &mut Vec<VulkanQueueFamily>,
     ) -> Result<(u32, u32, u32)> {
         let family = families
             .iter()

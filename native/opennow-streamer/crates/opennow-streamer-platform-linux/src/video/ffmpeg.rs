@@ -775,7 +775,6 @@ impl FfmpegDecoder {
     }
 }
 
-#[cfg(feature = "vulkan")]
 fn map_vulkan_frame_direct(
     decoded: &frame::Video,
     fallback_timestamp_us: u64,
@@ -843,12 +842,29 @@ fn map_vulkan_frame_direct(
             queue_family: unsafe { (*vulkan_frame).queue_family[index] },
         });
     }
+    #[cfg(not(feature = "ffmpeg_6_1"))]
     let queue_count = unsafe { (*vulkan_device).nb_qf.max(0) as usize };
+    #[cfg(not(feature = "ffmpeg_6_1"))]
     let queue_families =
         unsafe { &(&(*vulkan_device).qf)[..queue_count.min((*vulkan_device).qf.len())] }
             .iter()
             .filter_map(|family| u32::try_from(family.idx).ok())
             .collect::<Vec<_>>();
+    #[cfg(feature = "ffmpeg_6_1")]
+    let queue_families = unsafe {
+        let device = &*vulkan_device;
+        [
+            device.queue_family_index,
+            device.queue_family_tx_index,
+            device.queue_family_comp_index,
+            device.queue_family_decode_index,
+            device.queue_family_encode_index,
+        ]
+        .into_iter()
+        .filter(|index| *index >= 0)
+        .map(|index| index as u32)
+        .collect::<Vec<_>>()
+    };
     let mut retained = frame::Video::empty();
     if unsafe { ffi::av_frame_ref(retained.as_mut_ptr(), decoded.as_ptr()) } < 0 {
         return Err(Error::backend(
@@ -907,18 +923,6 @@ fn map_vulkan_frame_direct(
     };
     output.validate()?;
     Ok(output)
-}
-
-#[cfg(not(feature = "vulkan"))]
-fn map_vulkan_frame_direct(
-    _decoded: &frame::Video,
-    _fallback_timestamp_us: u64,
-    _metadata: StreamFormat,
-) -> Result<DecodedVideoFrame> {
-    Err(Error::unavailable(
-        Subsystem::Ffmpeg,
-        "Vulkan Video is disabled in this build",
-    ))
 }
 
 fn vulkan_cpu_nv12_fallback(
