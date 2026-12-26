@@ -26,10 +26,11 @@ mod windows_raw_input;
 
 pub use embedded_input::{EmbeddedInputCapture, EmbeddedLocalAction};
 pub use graphics::{
-    GraphicsApi, GraphicsColorSpace, GraphicsContext, GraphicsContextLease, GraphicsFrame,
-    GraphicsFrameError, GraphicsFrameInfo, GraphicsFramePublisher, GraphicsFrameToken,
+    GraphicsApi, GraphicsColorMatrix, GraphicsColorRange, GraphicsColorSpace, GraphicsContext,
+    GraphicsContextLease, GraphicsFrame, GraphicsFrameError, GraphicsFrameInfo,
+    GraphicsFramePublisher, GraphicsFrameToken, GraphicsPlaneFormat, GraphicsPlaneRef,
     GraphicsPublishOutcome, GraphicsRecordCommand, GraphicsRecordedFrame, GraphicsRenderResources,
-    GraphicsRuntimeError, GraphicsTextureFormat, RenderThreadGraphics,
+    GraphicsRuntimeError, GraphicsTextureFormat, GraphicsVideoPlanes, RenderThreadGraphics,
 };
 pub use media::{
     CapturedInput, CapturedInputQueue, CapturedInputSample, DecodeStageTimings,
