@@ -38,8 +38,8 @@ set -eu
 cd /workspace
 tar -xzf opus.tar.gz
 cd opus-1.6.1
-./configure --enable-static --disable-shared --prefix=/usr >/dev/null
-make -j2 >/dev/null
+./configure --enable-static --disable-shared --prefix=/usr >/workspace/opus-configure.log 2>&1
+make -j2 >/workspace/opus-build.log 2>&1
 cp .libs/libopus.a /usr/lib/libopus.a
 cd /workspace
 export PKG_CONFIG_PATH=/usr/lib/pkgconfig:/usr/share/pkgconfig
@@ -51,7 +51,7 @@ cmake -S opennow-qt -B build \
     -DCMAKE_INSTALL_LIBDIR=lib \
     -DOPENNOW_LINUX_GRAPHICS_API=opengl \
     -DOPENNOW_FFMPEG_SYSTEM=ON
-cmake --build build -j2
+cmake --build build -j2 < /dev/null
 cmake --install build
 CHROOT
 chmod 0755 /void/workspace/build.sh
