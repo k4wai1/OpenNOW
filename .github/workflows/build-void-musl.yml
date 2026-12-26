@@ -43,7 +43,7 @@ jobs:
             /void/usr/bin/xbps-install -r /void -S -y \
               bash cmake gcc musl-devel pkgconf make patch tar perl python3 git \
               qt6-base-devel qt6-declarative-devel qt6-multimedia-devel qt6-shadertools-devel \
-              qt6-wayland qt6-x11 sdl3-devel \
+              qt6-wayland-devel qt6-gui sdl3-devel \
               ffmpeg6-devel libva-devel libdrm-devel mesa-devel \
               wayland-devel wayland-protocols libx11-devel libxkbcommon-devel \
               alsa-lib-devel dbus-devel libsecret-devel clang-devel nasm \
