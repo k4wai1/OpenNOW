@@ -44,6 +44,13 @@ mkdir -p /workspace/opus-static
 cp .libs/libopus.a /workspace/opus-static/libopus.a
 cd /workspace
 export RUSTFLAGS="-L native=/workspace/opus-static ${RUSTFLAGS:-}"
+mkdir -p /workspace/bin
+cat > /workspace/bin/cargo <<'WRAP'
+#!/bin/sh
+exec /usr/bin/cargo "$@" < /dev/null
+WRAP
+chmod 0755 /workspace/bin/cargo
+export PATH=/workspace/bin:$PATH
 export PKG_CONFIG_PATH=/usr/lib/pkgconfig:/usr/share/pkgconfig
 export LIBCLANG_PATH=/usr/lib
 export LIBVA_DRIVER_NAME=i965
