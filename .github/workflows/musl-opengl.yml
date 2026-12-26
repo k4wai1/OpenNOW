@@ -31,7 +31,9 @@ jobs:
       # GitHub Actions runs its JavaScript actions with a glibc-linked Node binary.
       - name: Enable Actions Node runtime on musl
         shell: sh
-        run: apk update && apk add --no-cache gcompat libstdc++
+        run: |
+          apk update && apk add --no-cache gcompat libstdc++ tar
+          ln -sf /usr/bin/tar /bin/tar
 
       - name: Checkout
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
@@ -58,7 +60,7 @@ jobs:
             qt6-qtbase-x11 qt6-qtwayland qt6-qtmultimedia-ffmpeg \
             sdl3-dev wayland-dev wayland-protocols libx11-dev libxkbcommon-dev \
             alsa-lib-dev libva-dev libdrm-dev mesa-dev \
-            clang18-dev clang18-libclang nasm make patch perl python3 git rust cargo \
+            clang18-dev clang18-libclang nasm make patch tar perl python3 git rust cargo \
             linux-headers
 
       - name: Save apk cache

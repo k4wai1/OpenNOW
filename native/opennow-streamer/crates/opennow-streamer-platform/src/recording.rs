@@ -234,15 +234,16 @@ pub(crate) fn publish_manual_recording(part: &Path, output: &Path) -> std::io::R
                 libc::RENAME_NOREPLACE,
             )
         };
-        #[cfg(all(target_os = "linux", target_env = "musl"))]
-        return publish_without_replacing(&part, &output);
         #[cfg(target_os = "macos")]
         let result = unsafe { libc::renamex_np(part.as_ptr(), output.as_ptr(), libc::RENAME_EXCL) };
+        #[cfg(any(all(target_os = "linux", target_env = "gnu"), target_os = "macos"))]
         if result == 0 {
             Ok(())
         } else {
             Err(std::io::Error::last_os_error())
         }
+        #[cfg(all(target_os = "linux", target_env = "musl"))]
+        unreachable!()
     }
     #[cfg(target_os = "freebsd")]
     {
