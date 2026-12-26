@@ -60,7 +60,9 @@ cmake -S opennow-qt -B build \
     -DCMAKE_INSTALL_LIBDIR=lib \
     -DOPENNOW_LINUX_GRAPHICS_API=opengl \
     -DOPENNOW_FFMPEG_SYSTEM=ON
-cmake --build build --target opennow-qt -j2 < /dev/null
+cmake --build build --target opennow-core opennow-streamer-bin-build opennow-streamer-ffi-build opennow-update-helper-build -j2 < /dev/null
+cmake --build build --target opennow-qt/fast -j2 < /dev/null
+cp THIRD_PARTY_NOTICES build/THIRD_PARTY_NOTICES.generated
 cmake --install build
 CHROOT
 chmod 0755 /void/workspace/build.sh
