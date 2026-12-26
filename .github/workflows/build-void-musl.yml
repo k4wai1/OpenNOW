@@ -32,6 +32,7 @@ jobs:
           set -eu
           rm -f /etc/xbps.d/*
           printf 'repository=https://repo-default.voidlinux.org/current/musl\n' > /etc/xbps.d/00-repository-main.conf
+          xbps-install -Suy xbps
           xbps-install -S -y gcompat libstdc++ bash tar ca-certificates
 
       - name: Checkout
