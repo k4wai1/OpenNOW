@@ -75,6 +75,7 @@ jobs:
           path: |
             ${{ env.CARGO_HOME }}/registry
             ${{ env.CARGO_HOME }}/git
+            build/streamer-rust-target
           key: musl-opengl-cargo-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: |
             musl-opengl-cargo-
@@ -179,6 +180,7 @@ jobs:
           path: |
             ${{ env.CARGO_HOME }}/registry
             ${{ env.CARGO_HOME }}/git
+            build/streamer-rust-target
           key: musl-opengl-cargo-${{ hashFiles('**/Cargo.lock') }}
 
       - name: Upload artifact

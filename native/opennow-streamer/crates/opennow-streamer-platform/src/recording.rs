@@ -188,13 +188,19 @@ fn check_recording_hard_links(part: &Path) -> std::io::Result<()> {
     std::fs::remove_file(probe)
 }
 
-/// Publishes without overwriting, for FreeBSD, which has no renameat2(RENAME_NOREPLACE).
-#[cfg_attr(not(target_os = "freebsd"), allow(dead_code))]
+/// Publishes without overwriting, for FreeBSD and musl, which have no renameat2(RENAME_NOREPLACE).
+#[cfg_attr(
+    not(any(target_os = "freebsd", all(target_os = "linux", target_env = "musl"))),
+    allow(dead_code)
+)]
 fn publish_without_replacing(part: &Path, output: &Path) -> std::io::Result<()> {
     publish_without_replacing_with(part, output, |path| std::fs::remove_file(path))
 }
 
-#[cfg_attr(not(target_os = "freebsd"), allow(dead_code))]
+#[cfg_attr(
+    not(any(target_os = "freebsd", all(target_os = "linux", target_env = "musl"))),
+    allow(dead_code)
+)]
 fn publish_without_replacing_with(
     part: &Path,
     output: &Path,
@@ -208,12 +214,17 @@ fn publish_without_replacing_with(
 pub(crate) fn publish_manual_recording(part: &Path, output: &Path) -> std::io::Result<()> {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
+        #[cfg(not(all(target_os = "linux", target_env = "musl")))]
         use std::ffi::CString;
+        #[cfg(not(all(target_os = "linux", target_env = "musl")))]
         use std::os::unix::ffi::OsStrExt;
-
+        #[cfg(all(target_os = "linux", target_env = "musl"))]
+        return publish_without_replacing(&part, &output);
+        #[cfg(any(all(target_os = "linux", target_env = "gnu"), target_os = "macos"))]
         let part = CString::new(part.as_os_str().as_bytes())?;
+        #[cfg(any(all(target_os = "linux", target_env = "gnu"), target_os = "macos"))]
         let output = CString::new(output.as_os_str().as_bytes())?;
-        #[cfg(target_os = "linux")]
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
         let result = unsafe {
             libc::renameat2(
                 libc::AT_FDCWD,
@@ -223,6 +234,8 @@ pub(crate) fn publish_manual_recording(part: &Path, output: &Path) -> std::io::R
                 libc::RENAME_NOREPLACE,
             )
         };
+        #[cfg(all(target_os = "linux", target_env = "musl"))]
+        return publish_without_replacing(&part, &output);
         #[cfg(target_os = "macos")]
         let result = unsafe { libc::renamex_np(part.as_ptr(), output.as_ptr(), libc::RENAME_EXCL) };
         if result == 0 {
