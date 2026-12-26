@@ -11,7 +11,7 @@ type VulkanQueueFamily = ffmpeg_next::ffi::AVVulkanDeviceQueueFamily;
 struct VulkanQueueFamily {
     idx: std::ffi::c_int,
     num: std::ffi::c_int,
-    flags: std::ffi::c_int,
+    flags: u32,
     video_caps: u32,
 }
 
@@ -35,7 +35,7 @@ fn ffmpeg_queue_families(
     vec![VulkanQueueFamily {
         idx: index,
         num: vulkan.nb_graphics_queues.max(1),
-        flags: ash::vk::QueueFlags::GRAPHICS.as_raw() as std::ffi::c_int,
+        flags: ash::vk::QueueFlags::GRAPHICS.as_raw(),
         video_caps: 0,
     }]
 }

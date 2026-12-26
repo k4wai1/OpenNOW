@@ -836,7 +836,7 @@ fn map_vulkan_frame_direct(
             width: plane_width,
             height: plane_height,
             layout: unsafe { (*vulkan_frame).layout[index] },
-            access: unsafe { (*vulkan_frame).access[index] },
+            access: unsafe { (*vulkan_frame).access[index] as u64 },
             semaphore: unsafe { (*vulkan_frame).sem[index] },
             semaphore_value: unsafe { (*vulkan_frame).sem_value[index] },
             queue_family: unsafe { (*vulkan_frame).queue_family[index] },
