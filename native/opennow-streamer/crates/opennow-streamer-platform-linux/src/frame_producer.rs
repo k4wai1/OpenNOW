@@ -298,6 +298,73 @@ impl LinuxGpuFrame {
         self.frame.timestamp_us.saturating_mul(1_000)
     }
 
+    pub fn cpu_rgba8(&self) -> Result<Vec<u8>, Error> {
+        let format = self.frame.format;
+        if format.pixel_format != crate::PixelFormat::Nv12
+            || format.color_transfer != crate::ColorTransfer::Sdr
+        {
+            return Err(Error::InvalidFormat(
+                "OpenGL CPU presentation requires 8-bit 4:2:0 SDR NV12 frames".to_owned(),
+            ));
+        }
+        if self.frame.planes.len() != 2 {
+            return Err(Error::InvalidFormat(
+                "NV12 frames require two planes".to_owned(),
+            ));
+        }
+        let width = format.width as usize;
+        let height = format.height as usize;
+        let luma = &self.frame.planes[0];
+        let chroma = &self.frame.planes[1];
+        luma.validate(width)?;
+        chroma.validate(width)?;
+        if luma.rows < height || chroma.rows < height / 2 {
+            return Err(Error::InvalidFormat(
+                "NV12 plane height is too small".to_owned(),
+            ));
+        }
+
+        let limited = format.color_range == crate::ColorRange::Limited;
+        let (cr, cg, cb) = match format.color_matrix {
+            crate::ColorMatrix::Bt601 => (1.402f32, (-0.344136, -0.714136), 1.772f32),
+            crate::ColorMatrix::Bt709 => (1.5748f32, (-0.187324, -0.468124), 1.8556f32),
+            crate::ColorMatrix::Bt2020 => (1.4746f32, (-0.164553, -0.571353), 1.8814f32),
+        };
+        let [offset_x, offset_y] = format.chroma_offset(None);
+        let mut rgba = vec![0u8; width * height * 4];
+        for y in 0..height {
+            let luma_row = &luma.data[y * luma.stride..y * luma.stride + width];
+            let chroma_y =
+                ((((y as f32 + 0.5) / height as f32 + offset_y) * (height / 2) as f32).floor()
+                    .max(0.0) as usize)
+                    .min(chroma.rows - 1);
+            let chroma_row = &chroma.data[chroma_y * chroma.stride..chroma_y * chroma.stride + width];
+            for x in 0..width {
+                let chroma_x =
+                    ((((x as f32 + 0.5) / width as f32 + offset_x) * (width / 2) as f32).floor()
+                        .max(0.0) as usize)
+                        .min(width / 2 - 1);
+                let mut yy = luma_row[x] as f32;
+                let mut u = chroma_row[chroma_x * 2] as f32 - 128.0;
+                let mut v = chroma_row[chroma_x * 2 + 1] as f32 - 128.0;
+                if limited {
+                    yy = (yy - 16.0).max(0.0) * (255.0 / 219.0);
+                    u *= 255.0 / 224.0;
+                    v *= 255.0 / 224.0;
+                }
+                let r = (yy + cr * v).clamp(0.0, 255.0) as u8;
+                let g = (yy + cg.0 * u + cg.1 * v).clamp(0.0, 255.0) as u8;
+                let b = (yy + cb * u).clamp(0.0, 255.0) as u8;
+                let out = (y * width + x) * 4;
+                rgba[out] = r;
+                rgba[out + 1] = g;
+                rgba[out + 2] = b;
+                rgba[out + 3] = 255;
+            }
+        }
+        Ok(rgba)
+    }
+
     /// Records conversion before Qt begins its item render pass.
     ///
     /// # Safety

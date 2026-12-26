@@ -374,6 +374,7 @@ pub const OPENNOW_STREAMER_RENDER_COMMAND_VERSION: u32 = 3;
 pub const OPENNOW_STREAMER_GRAPHICS_API_D3D11: u32 = 1;
 pub const OPENNOW_STREAMER_GRAPHICS_API_VULKAN: u32 = 2;
 pub const OPENNOW_STREAMER_GRAPHICS_API_METAL: u32 = 3;
+pub const OPENNOW_STREAMER_GRAPHICS_API_OPENGL: u32 = 4;
 pub const OPENNOW_STREAMER_TEXTURE_FORMAT_RGBA8: u32 = 1;
 pub const OPENNOW_STREAMER_TEXTURE_FORMAT_RGB10A2: u32 = 2;
 pub const OPENNOW_STREAMER_TEXTURE_FORMAT_RGBA16F: u32 = 3;
@@ -828,6 +829,7 @@ fn graphics_context(
         OPENNOW_STREAMER_GRAPHICS_API_D3D11 => GraphicsApi::D3d11,
         OPENNOW_STREAMER_GRAPHICS_API_VULKAN => GraphicsApi::Vulkan,
         OPENNOW_STREAMER_GRAPHICS_API_METAL => GraphicsApi::Metal,
+        OPENNOW_STREAMER_GRAPHICS_API_OPENGL => GraphicsApi::Opengl,
         _ => return Err(OpenNowStreamerStatus::InvalidConfig),
     };
     let supported_capabilities = OPENNOW_STREAMER_GRAPHICS_CAP_VULKAN_DMABUF_IMPORT
@@ -892,6 +894,7 @@ fn recorded_frame(
             GraphicsApi::D3d11 => OPENNOW_STREAMER_GRAPHICS_API_D3D11,
             GraphicsApi::Vulkan => OPENNOW_STREAMER_GRAPHICS_API_VULKAN,
             GraphicsApi::Metal => OPENNOW_STREAMER_GRAPHICS_API_METAL,
+            GraphicsApi::Opengl => OPENNOW_STREAMER_GRAPHICS_API_OPENGL,
         },
         texture_format: match frame.texture_format {
             GraphicsTextureFormat::Rgba8 => OPENNOW_STREAMER_TEXTURE_FORMAT_RGBA8,
@@ -937,6 +940,7 @@ fn graphics_api_name(api: u32) -> &'static str {
         OPENNOW_STREAMER_GRAPHICS_API_D3D11 => "d3d11",
         OPENNOW_STREAMER_GRAPHICS_API_VULKAN => "vulkan",
         OPENNOW_STREAMER_GRAPHICS_API_METAL => "metal",
+        OPENNOW_STREAMER_GRAPHICS_API_OPENGL => "opengl",
         _ => "unknown",
     }
 }
@@ -1952,6 +1956,56 @@ pub unsafe extern "C" fn opennow_streamer_record_frame(
         };
         unsafe {
             output.write(recorded);
+        }
+        OpenNowStreamerStatus::Ok
+    })) {
+        Ok(status) => status,
+        Err(_) => OpenNowStreamerStatus::Panic,
+    }
+}
+
+#[unsafe(no_mangle)]
+/// Reads an acquired frame as packed RGBA8 pixels for an OpenGL QRhi texture upload.
+///
+/// # Safety
+///
+/// `frame` must be a live token returned by acquire on the bound render thread. `rgba` must point
+/// to at least `width * height * 4` writable bytes; `output` must be non-null.
+pub unsafe extern "C" fn opennow_streamer_read_frame_rgba(
+    handle: *const OpenNowStreamer,
+    frame: *const OpenNowStreamerFrame,
+    rgba: *mut u8,
+    rgba_capacity: usize,
+    output: *mut OpenNowStreamerRecordedFrame,
+) -> OpenNowStreamerStatus {
+    match catch_unwind(AssertUnwindSafe(|| {
+        if handle.is_null() || frame.is_null() || rgba.is_null() || output.is_null() {
+            return OpenNowStreamerStatus::NullPointer;
+        }
+        unsafe {
+            output.write(OpenNowStreamerRecordedFrame::default());
+        }
+        let handle = unsafe { &*handle };
+        let frame = unsafe { &*frame };
+        let capacity = rgba_capacity.min(isize::MAX as usize);
+        let buffer = unsafe { std::slice::from_raw_parts_mut(rgba, capacity) };
+        let info = match handle.graphics.read_rgba(&frame.token, buffer) {
+            Ok(info) => info,
+            Err(error) => return graphics_status(error),
+        };
+        unsafe {
+            output.write(OpenNowStreamerRecordedFrame {
+                resource: 1,
+                resource_view: 0,
+                graphics_api: OPENNOW_STREAMER_GRAPHICS_API_OPENGL,
+                texture_format: OPENNOW_STREAMER_TEXTURE_FORMAT_RGBA8,
+                color_space: OPENNOW_STREAMER_COLOR_SPACE_SDR709,
+                width: info.width,
+                height: info.height,
+                frame_slot: 0,
+                generation: 0,
+                presentation_time_ns: info.presentation_time_ns,
+            });
         }
         OpenNowStreamerStatus::Ok
     })) {

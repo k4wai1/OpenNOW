@@ -37,6 +37,7 @@ extern "C" {
 #define OPENNOW_STREAMER_GRAPHICS_API_D3D11 1u
 #define OPENNOW_STREAMER_GRAPHICS_API_VULKAN 2u
 #define OPENNOW_STREAMER_GRAPHICS_API_METAL 3u
+#define OPENNOW_STREAMER_GRAPHICS_API_OPENGL 4u
 #define OPENNOW_STREAMER_GRAPHICS_CAP_VULKAN_DMABUF_IMPORT 1u
 #define OPENNOW_STREAMER_GRAPHICS_CAP_VULKAN_DMABUF_BUFFER_IMPORT 2u
 
@@ -454,6 +455,13 @@ OpenNowStreamerStatus opennow_streamer_record_frame(
     const OpenNowStreamer *handle,
     const OpenNowStreamerFrame *frame,
     const OpenNowStreamerRecordCommand *command,
+    OpenNowStreamerRecordedFrame *output);
+
+OpenNowStreamerStatus opennow_streamer_read_frame_rgba(
+    const OpenNowStreamer *handle,
+    const OpenNowStreamerFrame *frame,
+    uint8_t *rgba,
+    size_t rgba_capacity,
     OpenNowStreamerRecordedFrame *output);
 
 OpenNowStreamerStatus opennow_streamer_release_frame(OpenNowStreamerFrame *frame);

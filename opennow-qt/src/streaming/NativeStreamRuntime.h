@@ -37,6 +37,9 @@ public:
         using RecordFrame = OpenNowStreamerStatus (*)(
             const OpenNowStreamer *, const OpenNowStreamerFrame *,
             const OpenNowStreamerRecordCommand *, OpenNowStreamerRecordedFrame *);
+        using ReadFrameRgba = OpenNowStreamerStatus (*)(
+            const OpenNowStreamer *, const OpenNowStreamerFrame *,
+            uint8_t *, size_t, OpenNowStreamerRecordedFrame *);
         using ReleaseFrame = OpenNowStreamerStatus (*)(OpenNowStreamerFrame *);
         using SceneGraphShutdown = OpenNowStreamerStatus (*)(const OpenNowStreamer *);
         using SubmitKey = OpenNowStreamerStatus (*)(const OpenNowStreamer *, std::uint16_t,
@@ -81,6 +84,7 @@ public:
         SetGraphicsContext setGraphicsContext = nullptr;
         AcquireLatestFrame acquireLatestFrame = nullptr;
         RecordFrame recordFrame = nullptr;
+        ReadFrameRgba readFrameRgba = nullptr;
         ReleaseFrame releaseFrame = nullptr;
         SceneGraphShutdown sceneGraphShutdown = nullptr;
         SubmitKey submitKey = nullptr;
@@ -159,6 +163,9 @@ public:
                                       OpenNowStreamerFrame **frame);
     OpenNowStreamerStatus recordFrame(OpenNowStreamerFrame *frame,
         const OpenNowStreamerRecordCommand &command, OpenNowStreamerFrameInfo *info,
+        OpenNowStreamerRecordedFrame *recorded);
+    OpenNowStreamerStatus readFrameRgba(OpenNowStreamerFrame *frame,
+        const OpenNowStreamerFrameInfo &info, QByteArray *rgba,
         OpenNowStreamerRecordedFrame *recorded);
     OpenNowStreamerStatus recordLatestFrame(
         const OpenNowStreamerRecordCommand &command,

@@ -115,21 +115,59 @@ public:
             entry.resource = native.object;
             entry.format = format;
         }
-        if (!entry.bindings) {
-            entry.bindings.reset(m_rhi->newShaderResourceBindings());
-            entry.bindings->setBindings({
-                QRhiShaderResourceBinding::uniformBuffer(
-                    0, QRhiShaderResourceBinding::VertexStage | QRhiShaderResourceBinding::FragmentStage,
-                    m_uniforms.get()),
-                QRhiShaderResourceBinding::sampledTexture(
-                    1, QRhiShaderResourceBinding::FragmentStage, entry.texture.get(), m_sampler.get())
-            });
-            if (!entry.bindings->create()) {
-                entry.bindings.reset();
-                m_importFailure = QStringLiteral("bindings");
+        if (!ensureSlotBindings(slot, entry.texture.get())) {
+            m_importFailure = QStringLiteral("bindings");
+            return false;
+        }
+        m_currentSlot = slot;
+        m_externalSlot = -1;
+        ensurePipelines();
+        if (!m_pipelines[0] || !m_pipelines[1]) {
+            if (m_importFailure.isEmpty()) m_importFailure = QStringLiteral("pipeline");
+            return false;
+        }
+        return true;
+    }
+
+    bool uploadFrame(QRhiCommandBuffer *cb, size_t slot, const QByteArray &rgba, const QSize &size)
+    {
+        m_importFailure.clear();
+        if (slot >= m_imports.size() || !cb) {
+            m_importFailure = QStringLiteral("slot %1").arg(slot);
+            return false;
+        }
+        if (!m_uniforms || !m_sampler) {
+            m_importFailure = QStringLiteral("renderer not prepared");
+            return false;
+        }
+        if (rgba.size() != qsizetype(size.width()) * qsizetype(size.height()) * 4) {
+            m_importFailure = QStringLiteral("rgba size");
+            return false;
+        }
+        auto &entry = m_imports[slot];
+        if (!entry.texture || entry.format != QRhiTexture::RGBA8
+            || entry.texture->pixelSize() != size) {
+            m_fsr.forgetSource(entry.texture.get());
+            entry.bindings.reset();
+            entry.texture.reset(m_rhi->newTexture(QRhiTexture::RGBA8, size, 1));
+            if (!entry.texture->create()) {
+                entry.texture.reset();
+                m_importFailure = QStringLiteral("texture");
                 return false;
             }
+            entry.resource = 0;
+            entry.format = QRhiTexture::RGBA8;
         }
+        if (!ensureSlotBindings(slot, entry.texture.get())) {
+            m_importFailure = QStringLiteral("bindings");
+            return false;
+        }
+        auto *updates = m_rhi->nextResourceUpdateBatch();
+        QRhiTextureUploadDescription description;
+        description.setEntries({QRhiTextureUploadEntry(
+            0, 0, QRhiTextureSubresourceUploadDescription(rgba))});
+        updates->uploadTexture(entry.texture.get(), description);
+        cb->resourceUpdate(updates);
         m_currentSlot = slot;
         m_externalSlot = -1;
         ensurePipelines();
@@ -266,6 +304,25 @@ public:
     quint64 fsrResourceGeneration() const { return m_fsr.resourceGeneration(); }
 
 private:
+    bool ensureSlotBindings(size_t slot, QRhiTexture *texture)
+    {
+        auto &entry = m_imports[slot];
+        if (entry.bindings) return true;
+        entry.bindings.reset(m_rhi->newShaderResourceBindings());
+        entry.bindings->setBindings({
+            QRhiShaderResourceBinding::uniformBuffer(
+                0, QRhiShaderResourceBinding::VertexStage | QRhiShaderResourceBinding::FragmentStage,
+                m_uniforms.get()),
+            QRhiShaderResourceBinding::sampledTexture(
+                1, QRhiShaderResourceBinding::FragmentStage, texture, m_sampler.get())
+        });
+        if (!entry.bindings->create()) {
+            entry.bindings.reset();
+            return false;
+        }
+        return true;
+    }
+
     void clearUpscaling()
     {
         m_fsrBinding.reset();

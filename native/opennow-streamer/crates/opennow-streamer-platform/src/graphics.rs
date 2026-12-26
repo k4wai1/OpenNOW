@@ -8,6 +8,7 @@ pub enum GraphicsApi {
     D3d11,
     Vulkan,
     Metal,
+    Opengl,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,6 +50,11 @@ impl GraphicsContext {
                 "Vulkan requires non-null instance and physical-device handles",
             ));
         }
+        if self.api == GraphicsApi::Opengl && (self.instance != 0 || self.physical_device != 0) {
+            return Err(GraphicsRuntimeError::InvalidContext(
+                "OpenGL does not use Vulkan instance or physical-device handles",
+            ));
+        }
         Ok(self)
     }
 }
@@ -64,8 +70,8 @@ pub struct GraphicsRecordCommand {
 }
 
 impl GraphicsRecordCommand {
-    fn validate(self) -> Result<Self, GraphicsRuntimeError> {
-        if self.command_buffer == 0 {
+    fn validate(self, api: GraphicsApi) -> Result<Self, GraphicsRuntimeError> {
+        if api != GraphicsApi::Opengl && self.command_buffer == 0 {
             return Err(GraphicsRuntimeError::InvalidRenderCommand(
                 "the command buffer must be non-null",
             ));
@@ -132,6 +138,10 @@ pub trait GraphicsRenderResources: Send + Sync + 'static {
 pub trait GraphicsFrame: Send + Sync + 'static {
     fn info(&self) -> GraphicsFrameInfo;
 
+    fn cpu_rgba8(&self) -> Result<Option<Vec<u8>>, GraphicsFrameError> {
+        Ok(None)
+    }
+
     fn acquire(
         &self,
         _context: GraphicsContext,
@@ -159,6 +169,12 @@ impl GraphicsRenderResources for opennow_streamer_platform_linux::LinuxGpuRender
 
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 impl GraphicsFrame for opennow_streamer_platform_linux::LinuxGpuFrame {
+    fn cpu_rgba8(&self) -> Result<Option<Vec<u8>>, GraphicsFrameError> {
+        opennow_streamer_platform_linux::LinuxGpuFrame::cpu_rgba8(self)
+            .map(Some)
+            .map_err(|error| GraphicsFrameError::Unsupported(error.to_string()))
+    }
+
     fn render_resources(&self) -> Option<Arc<dyn GraphicsRenderResources>> {
         Some(self.render_resources())
     }
@@ -557,7 +573,36 @@ impl RenderThreadGraphics {
         frame: &GraphicsFrameToken,
         command: GraphicsRecordCommand,
     ) -> Result<GraphicsRecordedFrame, GraphicsRuntimeError> {
-        let command = command.validate()?;
+        if !Arc::ptr_eq(&self.inner, &frame.owner) {
+            return Err(GraphicsRuntimeError::StaleFrame);
+        }
+        let context = {
+            let mut scene = lock_scene(&self.inner.scene);
+            require_render_thread(&scene)?;
+            if frame.epoch != scene.epoch {
+                return Err(GraphicsRuntimeError::StaleFrame);
+            }
+            if frame.recorded.swap(true, Ordering::AcqRel) {
+                return Err(GraphicsRuntimeError::FrameAlreadyRecorded);
+            }
+            let context = scene
+                .context
+                .ok_or(GraphicsRuntimeError::SceneGraphInactive)?;
+            let command = command.validate(context.api)?;
+            scene.retain_frame_resources(frame.frame.as_ref())?;
+            (context, command)
+        };
+        frame
+            .frame
+            .record(context.0, context.1)
+            .map_err(GraphicsRuntimeError::from)
+    }
+
+    pub fn read_rgba(
+        &self,
+        frame: &GraphicsFrameToken,
+        output: &mut [u8],
+    ) -> Result<GraphicsFrameInfo, GraphicsRuntimeError> {
         if !Arc::ptr_eq(&self.inner, &frame.owner) {
             return Err(GraphicsRuntimeError::StaleFrame);
         }
@@ -575,10 +620,32 @@ impl RenderThreadGraphics {
                 .context
                 .ok_or(GraphicsRuntimeError::SceneGraphInactive)?
         };
-        frame
+        if context.api != GraphicsApi::Opengl {
+            return Err(GraphicsRuntimeError::InvalidContext(
+                "CPU RGBA readback requires an OpenGL graphics context",
+            ));
+        }
+        let info = frame.frame.info();
+        let expected = (info.width as usize)
+            .checked_mul(info.height as usize)
+            .and_then(|pixels| pixels.checked_mul(4))
+            .ok_or_else(|| GraphicsRuntimeError::RecordFailed("video size overflow".to_owned()))?;
+        let rgba = frame
             .frame
-            .record(context, command)
-            .map_err(GraphicsRuntimeError::from)
+            .cpu_rgba8()
+            .map_err(GraphicsRuntimeError::from)?
+            .ok_or_else(|| {
+                GraphicsRuntimeError::RecordUnsupported(
+                    "the decoded frame has no CPU NV12 SDR planes".to_owned(),
+                )
+            })?;
+        if rgba.len() != expected || output.len() < expected {
+            return Err(GraphicsRuntimeError::RecordFailed(
+                "CPU RGBA frame size does not match the acquired frame".to_owned(),
+            ));
+        }
+        output[..expected].copy_from_slice(&rgba);
+        Ok(info)
     }
 
     /// The host must submit and drain all commands and release its imported

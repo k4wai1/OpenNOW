@@ -239,6 +239,7 @@ NativeStreamRuntime::NativeStreamRuntime(QObject *parent,
                               &opennow_streamer_set_graphics_context,
                               &opennow_streamer_acquire_latest_frame,
                               &opennow_streamer_record_frame,
+                              &opennow_streamer_read_frame_rgba,
                               &opennow_streamer_release_frame,
                               &opennow_streamer_scene_graph_shutdown,
                               &opennow_streamer_submit_key,
@@ -835,6 +836,31 @@ OpenNowStreamerStatus NativeStreamRuntime::recordFrame(OpenNowStreamerFrame *fra
         }
     }
     return status;
+}
+
+OpenNowStreamerStatus NativeStreamRuntime::readFrameRgba(OpenNowStreamerFrame *frame,
+    const OpenNowStreamerFrameInfo &info, QByteArray *rgba,
+    OpenNowStreamerRecordedFrame *recorded)
+{
+    if (!frame || !rgba || !recorded) return OPENNOW_STREAMER_NULL_POINTER;
+    *recorded = {};
+    const std::shared_lock lock(d->handleMutex);
+    if (!d->handle || !d->api.readFrameRgba) return OPENNOW_STREAMER_CLOSED;
+    if (info.width == 0 || info.height == 0
+        || info.width > std::uint32_t(std::numeric_limits<int>::max() / 4)
+        || info.height > std::uint32_t(std::numeric_limits<int>::max())) {
+        return OPENNOW_STREAMER_RENDER_FAILED;
+    }
+    const auto expected = qsizetype(info.width) * qsizetype(info.height) * 4;
+    rgba->resize(expected);
+    const auto result = d->api.readFrameRgba(d->handle, frame,
+        reinterpret_cast<uint8_t *>(rgba->data()), size_t(rgba->size()), recorded);
+    if (result == OPENNOW_STREAMER_OK)
+        publishDecodedDisplaySize(QSize(int(recorded->width), int(recorded->height)),
+                                  presentationGeneration());
+    else
+        rgba->clear();
+    return result;
 }
 
 OpenNowStreamerStatus NativeStreamRuntime::recordLatestFrame(

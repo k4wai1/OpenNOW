@@ -1,0 +1,198 @@
+name: musl-opengl
+
+on:
+  push:
+    branches:
+      - musl-opengl
+  pull_request:
+    branches:
+      - musl-opengl
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: musl-opengl-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
+jobs:
+  build:
+    name: musl + OpenGL + ALSA (x86_64)
+    runs-on: ubuntu-latest
+    container:
+      image: alpine:3.23
+    timeout-minutes: 180
+    env:
+      CARGO_HOME: ${{ github.workspace }}/.cache/cargo
+      CARGO_BUILD_TARGET: x86_64-unknown-linux-musl
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: gcc
+      CC_x86_64_unknown_linux_musl: gcc
+      CXX_x86_64_unknown_linux_musl: g++
+      PKG_CONFIG_PATH: /usr/lib/pkgconfig:/usr/share/pkgconfig
+      CMAKE_PREFIX_PATH: /usr
+      QT_QPA_PLATFORM: offscreen
+      CARGO_TERM_COLOR: always
+
+    steps:
+      # GitHub Actions runs its JavaScript actions with a glibc-linked Node binary.
+      - name: Enable Actions Node runtime on musl
+        shell: sh
+        run: apk update && apk add --no-cache gcompat libstdc++
+
+      - name: Checkout
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Restore apk cache
+        id: apk-cache
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: /var/cache/apk
+          key: musl-opengl-apk-3.23-${{ hashFiles('.github/workflows/musl-opengl.yml') }}
+          restore-keys: |
+            musl-opengl-apk-3.23-
+
+      - name: Install build dependencies
+        shell: sh
+        run: |
+          apk add \
+            binutils cmake g++ musl-dev pkgconf \
+            qt6-qtbase-dev qt6-qtbase-private-dev \
+            qt6-qtdeclarative-dev qt6-qtdeclarative-private-dev \
+            qt6-qtmultimedia-dev qt6-qtshadertools-dev \
+            qt6-qtbase-x11 qt6-qtwayland qt6-qtmultimedia-ffmpeg \
+            sdl3-dev wayland-dev wayland-protocols libx11-dev libxkbcommon-dev \
+            alsa-lib-dev libva-dev libdrm-dev mesa-dev \
+            clang18-dev clang18-libclang nasm make perl python3 git rust cargo \
+            linux-headers
+
+      - name: Save apk cache
+        if: steps.apk-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: /var/cache/apk
+          key: musl-opengl-apk-3.23-${{ hashFiles('.github/workflows/musl-opengl.yml') }}
+
+      - name: Restore Cargo cache
+        id: cargo-cache
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            ${{ env.CARGO_HOME }}/registry
+            ${{ env.CARGO_HOME }}/git
+          key: musl-opengl-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            musl-opengl-cargo-
+
+      - name: Configure CMake
+        shell: sh
+        run: |
+          cmake -S opennow-qt -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$HOME/.local" \
+            -DCMAKE_INSTALL_LIBDIR=lib \
+            -DOPENNOW_LINUX_GRAPHICS_API=opengl \
+            -DOPENNOW_RUST_TARGET="$CARGO_BUILD_TARGET" \
+            -DCMAKE_PREFIX_PATH="$CMAKE_PREFIX_PATH"
+
+      - name: Build
+        shell: sh
+        run: cmake --build build -j2
+
+      - name: Run offscreen tests
+        shell: sh
+        run: |
+          ctest --test-dir build --output-on-failure --parallel 2 --no-tests=error \
+            -LE interactive-desktop \
+            -E '^(opennow-linuxvulkangraphics-tests|opennow-nativeframegeneration-tests|opennow-hdrcolor-tests|opennow-streamvideo-tests|qml-gpu-settings-.*)$'
+
+      - name: Run GPU/Vulkan-dependent tests (best effort)
+        continue-on-error: true
+        shell: sh
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          ctest --test-dir build --output-on-failure --parallel 2 \
+            -R '^(opennow-linuxvulkangraphics-tests|opennow-nativeframegeneration-tests|opennow-hdrcolor-tests|opennow-streamvideo-tests)$'
+
+      - name: Install
+        shell: sh
+        run: cmake --install build
+
+      - name: Create tarball
+        shell: sh
+        run: |
+          set -eu
+          STAGE="$RUNNER_TEMP/stage/opennow-musl-opengl-x86_64"
+          mkdir -p "$STAGE/bin" "$STAGE/lib/qt6"
+          cp -a "$HOME/.local/." "$STAGE/"
+          for pattern in 'libQt6*.so.*' 'libSDL3.so*' 'libasound.so*'; do
+            for f in /usr/lib/$pattern; do
+              [ -e "$f" ] || continue
+              cp -a "$f" "$STAGE/lib/"
+            done
+          done
+          for dir in /usr/lib/qt6/plugins /usr/lib/qt6/qml; do
+            [ -d "$dir" ] || continue
+            cp -a "$dir" "$STAGE/lib/qt6/"
+          done
+          cat > "$STAGE/bin/opennow" <<'EOF'
+          #!/bin/sh
+          set -eu
+          APP_ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+          export LD_LIBRARY_PATH="$APP_ROOT/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          export QT_PLUGIN_PATH="$APP_ROOT/lib/qt6/plugins${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}"
+          export QML2_IMPORT_PATH="$APP_ROOT/lib/qt6/qml${QML2_IMPORT_PATH:+:$QML2_IMPORT_PATH}"
+          export QML_IMPORT_PATH="$QML2_IMPORT_PATH"
+          export QT_QPA_PLATFORM_PLUGIN_PATH="$APP_ROOT/lib/qt6/plugins/platforms"
+          exec "$APP_ROOT/bin/opennow-qt" "$@"
+          EOF
+          chmod 0755 "$STAGE/bin/opennow"
+          tar -czf opennow-musl-opengl-x86_64.tar.gz -C "$RUNNER_TEMP/stage" opennow-musl-opengl-x86_64
+
+      - name: Verify musl ELF interpreters
+        shell: sh
+        run: |
+          set -eu
+          STAGE="$RUNNER_TEMP/stage/opennow-musl-opengl-x86_64"
+          find "$STAGE" -type f > "$RUNNER_TEMP/stage-files.txt"
+          checked=0
+          executables=0
+          while IFS= read -r f; do
+            readelf -h "$f" >/dev/null 2>&1 || continue
+            info=$(readelf -l "$f")
+            if printf '%s\n' "$info" | grep -q 'ld-linux-x86-64.so.2'; then
+              echo "ERROR: glibc loader in $f" >&2
+              exit 1
+            fi
+            if printf '%s\n' "$info" | grep -q 'INTERP'; then
+              if ! printf '%s\n' "$info" | grep -q '/lib/ld-musl-x86_64.so.1'; then
+                echo "ERROR: missing musl interpreter in $f" >&2
+                exit 1
+              fi
+              executables=$((executables + 1))
+            fi
+            checked=$((checked + 1))
+          done < "$RUNNER_TEMP/stage-files.txt"
+          test "$checked" -gt 0
+          test "$executables" -gt 0
+          echo "Verified $checked ELF files ($executables executables with musl interpreter)"
+
+      - name: Save Cargo cache
+        if: steps.cargo-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            ${{ env.CARGO_HOME }}/registry
+            ${{ env.CARGO_HOME }}/git
+          key: musl-opengl-cargo-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: opennow-musl-opengl
+          path: opennow-musl-opengl-x86_64.tar.gz
+          if-no-files-found: error
+          retention-days: 14

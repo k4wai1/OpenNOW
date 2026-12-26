@@ -141,6 +141,14 @@ public:
                 break;
             }
 #endif
+#if defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
+            case QRhi::OpenGL: {
+                context.graphics_api = OPENNOW_STREAMER_GRAPHICS_API_OPENGL;
+                context.device = reinterpret_cast<void *>(rhi);
+                context.queue = reinterpret_cast<void *>(rhi);
+                break;
+            }
+#endif
             default:
                 reportFailure(QStringLiteral("This graphics backend cannot present native video. Use Auto in Stream settings."));
                 return;
@@ -318,8 +326,38 @@ public:
                 break;
             }
 #endif
+#if defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
+            case QRhi::OpenGL: {
+                status = m_runtime->readFrameRgba(frame, info, &m_openglRgba, &recorded);
+                break;
+            }
+#endif
             default:
                 m_runtime->releaseFrame(frame);
+                return;
+            }
+            if (status == OPENNOW_STREAMER_OK && m_rhi->backend() == QRhi::OpenGL) {
+                m_preparedFrame = frame;
+                m_sourceGeneration = presentation.active ? presentation.generation : 0;
+                m_sourceSceneEpoch = presentation.scene_epoch;
+                m_sourceTimestampNs = recorded.presentation_time_ns;
+                if (m_sourceColorSpace != OPENNOW_STREAMER_COLOR_SPACE_SDR709) {
+                    resetFrameGeneration();
+                    m_sourceColorSpace = OPENNOW_STREAMER_COLOR_SPACE_SDR709;
+                }
+                if (!m_textures.uploadFrame(commandBuffer, command.frame_slot,
+                        m_openglRgba, QSize(int(recorded.width), int(recorded.height)))) {
+                    m_runtime->releaseFrame(std::exchange(m_preparedFrame, nullptr));
+                    reportFailure(QStringLiteral("Could not upload the decoded RGBA frame into Qt's OpenGL texture: %1")
+                        .arg(m_textures.importFailure()));
+                    return;
+                }
+#if defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
+                m_presentingHdr = false;
+                HdrOutput::setHdrContent(false);
+#endif
+                m_outputDirty = true;
+                m_outputKind = 1;
                 return;
             }
             if (!command.command_buffer) {
@@ -911,6 +949,7 @@ private:
     std::atomic_int64_t m_arrivalDelta = 0;
     std::atomic<double> m_reportedRefreshRate = 0;
     OpenNowStreamerFrame *m_preparedFrame = nullptr;
+    QByteArray m_openglRgba;
     int m_stencilReference = 0;
     bool m_stencil = false;
     bool m_graphicsReady = false;
