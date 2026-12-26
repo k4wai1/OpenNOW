@@ -1329,7 +1329,13 @@ fn release_buffers(fd: RawFd, buffer_type: u32) -> Result<()> {
 
 pub(super) fn ioctl<T>(fd: RawFd, request: vidioc::_IOC_TYPE, value: &mut T) -> io::Result<()> {
     loop {
-        let result = unsafe { libc::ioctl(fd, request, (value as *mut T).cast::<libc::c_void>()) };
+        let result = unsafe {
+            libc::ioctl(
+                fd,
+                request as libc::Ioctl,
+                (value as *mut T).cast::<libc::c_void>(),
+            )
+        };
         if result >= 0 {
             return Ok(());
         }

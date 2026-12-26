@@ -298,7 +298,7 @@ impl LinuxGpuFrame {
         self.frame.timestamp_us.saturating_mul(1_000)
     }
 
-    pub fn cpu_rgba8(&self) -> Result<Vec<u8>, Error> {
+    pub fn cpu_rgba8(&self) -> std::result::Result<Vec<u8>, Error> {
         let format = self.frame.format;
         if format.pixel_format != crate::PixelFormat::Nv12
             || format.color_transfer != crate::ColorTransfer::Sdr
