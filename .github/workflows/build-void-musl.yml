@@ -41,8 +41,9 @@ jobs:
             cp /var/db/xbps/keys/*.plist /void/var/db/xbps/keys/
             xbps-install -r /void -S -y xbps
             /void/usr/bin/xbps-install -r /void -S -y \
-              base-files bash dash coreutils findutils shadow cmake gcc musl-devel pkgconf make patch tar perl python3 git \
-              qt6-base-devel qt6-declarative-devel qt6-multimedia-devel qt6-shadertools-devel \
+              base-files bash dash coreutils findutils grep shadow cmake gcc musl-devel pkgconf make patch tar perl python3 git \
+              qt6-base-devel qt6-base-private-devel qt6-declarative-devel qt6-declarative-private-devel \
+              qt6-multimedia-devel qt6-shadertools-devel \
               qt6-wayland-devel qt6-gui SDL3-devel \
               ffmpeg6-devel libva-devel libdrm-devel MesaLib-devel libgbm-devel \
               wayland-devel wayland-protocols libX11-devel libxkbcommon-devel \
