@@ -31,9 +31,7 @@ jobs:
       # GitHub Actions runs its JavaScript actions with a glibc-linked Node binary.
       - name: Enable Actions Node runtime on musl
         shell: sh
-        run: |
-          apk update && apk add --no-cache gcompat libstdc++ tar
-          ln -sf /usr/bin/tar /bin/tar
+        run: apk update && apk add --no-cache gcompat libstdc++ tar
 
       - name: Checkout
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
