@@ -53,7 +53,7 @@ cmake -S opennow-qt -B build \
     -DCMAKE_INSTALL_LIBDIR=lib \
     -DOPENNOW_LINUX_GRAPHICS_API=opengl \
     -DOPENNOW_FFMPEG_SYSTEM=ON
-cmake --build build -j2 < /dev/null
+cmake --build build --target opennow-qt -j2 < /dev/null
 cmake --install build
 CHROOT
 chmod 0755 /void/workspace/build.sh
