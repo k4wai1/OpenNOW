@@ -61,7 +61,15 @@ cmake -S opennow-qt -B build \
     -DCMAKE_INSTALL_LIBDIR=lib \
     -DOPENNOW_LINUX_GRAPHICS_API=opengl \
     -DOPENNOW_FFMPEG_SYSTEM=ON
-cmake --build build --target opennow-core opennow-streamer-bin-build opennow-streamer-ffi-build opennow-update-helper-build -j1 < /dev/null
+(cd /workspace/native/opennow-streamer && \
+    cargo build --target-dir /workspace/build/streamer-rust-target \
+        --package opennow-streamer --bin opennow-streamer \
+        --features linux-ffmpeg,linux-vaapi --release < /dev/null && \
+    cargo build --target-dir /workspace/build/streamer-rust-target \
+        --package opennow-streamer-ffi --lib \
+        --features linux-ffmpeg,linux-vaapi --release < /dev/null)
+(cd /workspace/native/opennow-core && \
+    cargo build --target-dir /workspace/build/rust-target --release < /dev/null)
 cmake --build build --target opennow-qt/fast -j1 < /dev/null
 cp THIRD_PARTY_NOTICES build/THIRD_PARTY_NOTICES.generated
 cmake --install build
