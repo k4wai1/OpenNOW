@@ -142,7 +142,7 @@ public:
             }
 #endif
 #if defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
-            case QRhi::OpenGL: {
+            case QRhi::OpenGLES2: {
                 context.graphics_api = OPENNOW_STREAMER_GRAPHICS_API_OPENGL;
                 context.device = reinterpret_cast<void *>(rhi);
                 context.queue = reinterpret_cast<void *>(rhi);
@@ -327,7 +327,7 @@ public:
             }
 #endif
 #if defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
-            case QRhi::OpenGL: {
+            case QRhi::OpenGLES2: {
                 status = m_runtime->readFrameRgba(frame, info, &m_openglRgba, &recorded);
                 break;
             }
@@ -336,7 +336,7 @@ public:
                 m_runtime->releaseFrame(frame);
                 return;
             }
-            if (status == OPENNOW_STREAMER_OK && m_rhi->backend() == QRhi::OpenGL) {
+            if (status == OPENNOW_STREAMER_OK && m_rhi->backend() == QRhi::OpenGLES2) {
                 m_preparedFrame = frame;
                 m_sourceGeneration = presentation.active ? presentation.generation : 0;
                 m_sourceSceneEpoch = presentation.scene_epoch;
