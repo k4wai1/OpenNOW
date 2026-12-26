@@ -6,7 +6,7 @@ export XBPS_ARCH=x86_64-musl
 rm -f /etc/xbps.d/*
 printf 'repository=https://repo-default.voidlinux.org/current/musl\n' > /etc/xbps.d/00-repository-main.conf
 xbps-install -Suy xbps
-xbps-install -S -y bash tar curl
+xbps-install -S -y bash tar curl ca-certificates
 
 mkdir -p /void/etc/xbps.d /void/var/db/xbps/keys
 printf 'repository=https://repo-default.voidlinux.org/current/musl\n' > /void/etc/xbps.d/00-repository-main.conf
