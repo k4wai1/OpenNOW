@@ -146,10 +146,10 @@ static int runApplicationSession(int argc, char *argv[], QString &restartExecuta
     QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
     qputenv("QSG_RHI_BACKEND", "opengl");
     qputenv("OPENNOW_LINUX_GRAPHICS_API", "opengl");
-    qputenv("OPENNOW_NATIVE_VIDEO_BACKEND", "vaapi");
+    qputenv("OPENNOW_NATIVE_VIDEO_BACKEND", "auto");
     if (qEnvironmentVariableIsEmpty("LIBVA_DRIVER_NAME"))
         qputenv("LIBVA_DRIVER_NAME", "i965");
-    qInfo("Linux graphics API: OpenGL 3.3; video backend: VA-API DRM (i965) for H.264, software fallback");
+    qInfo("Linux graphics API: OpenGL 3.3; VA-API DRM (i965) for H.264 preferred, software fallback");
 #elif defined(Q_OS_LINUX) || (defined(Q_OS_FREEBSD) && QT_CONFIG(vulkan))
     // FreeBSD keeps Qt's default API when Qt was built without Vulkan, instead of selecting a
     // renderer that does not exist. NO_SOFT_RENDERING still rejects such a build below.

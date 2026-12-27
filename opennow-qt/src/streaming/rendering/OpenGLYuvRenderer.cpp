@@ -117,6 +117,48 @@ bool OpenGLYuvRenderer::uploadPlane(QOpenGLFunctions_3_3_Core *gl, PlaneTexture 
     return true;
 }
 
+namespace {
+struct GlStateGuard {
+    QOpenGLFunctions_3_3_Core *gl;
+    GLint unpackAlignment = 1;
+    GLint unpackRowLength = 0;
+    GLint activeTexture = GL_TEXTURE0;
+    GLint viewport[4] = {0, 0, 0, 0};
+    GLint textureBinding = 0;
+    GLint program = 0;
+    GLint framebuffer = 0;
+    GLint vertexArray = 0;
+    GLboolean depthTest = GL_FALSE;
+    GLboolean blend = GL_FALSE;
+
+    explicit GlStateGuard(QOpenGLFunctions_3_3_Core *functions) : gl(functions) {
+        gl->glGetIntegerv(GL_UNPACK_ALIGNMENT, &unpackAlignment);
+        gl->glGetIntegerv(GL_UNPACK_ROW_LENGTH, &unpackRowLength);
+        gl->glGetIntegerv(GL_ACTIVE_TEXTURE, &activeTexture);
+        gl->glGetIntegerv(GL_VIEWPORT, viewport);
+        gl->glGetIntegerv(GL_TEXTURE_BINDING_2D, &textureBinding);
+        gl->glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+        gl->glGetIntegerv(GL_FRAMEBUFFER_BINDING, &framebuffer);
+        gl->glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vertexArray);
+        depthTest = gl->glIsEnabled(GL_DEPTH_TEST);
+        blend = gl->glIsEnabled(GL_BLEND);
+    }
+
+    ~GlStateGuard() {
+        gl->glBindVertexArray(GLuint(vertexArray));
+        gl->glUseProgram(GLuint(program));
+        gl->glBindFramebuffer(GL_FRAMEBUFFER, GLuint(framebuffer));
+        gl->glActiveTexture(GLenum(activeTexture));
+        gl->glBindTexture(GL_TEXTURE_2D, GLuint(textureBinding));
+        gl->glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+        gl->glPixelStorei(GL_UNPACK_ROW_LENGTH, unpackRowLength);
+        gl->glPixelStorei(GL_UNPACK_ALIGNMENT, unpackAlignment);
+        if (depthTest) gl->glEnable(GL_DEPTH_TEST); else gl->glDisable(GL_DEPTH_TEST);
+        if (blend) gl->glEnable(GL_BLEND); else gl->glDisable(GL_BLEND);
+    }
+};
+}
+
 GLuint OpenGLYuvRenderer::render(const OpenNowStreamerVideoPlanes &planes, QString *error)
 {
     auto *context = QOpenGLContext::currentContext();
@@ -126,6 +168,7 @@ GLuint OpenGLYuvRenderer::render(const OpenNowStreamerVideoPlanes &planes, QStri
         return 0;
     }
     if (!m_initialized && !initialize(gl, error)) return 0;
+    GlStateGuard state(gl);
     if (planes.width == 0 || planes.height == 0
         || (planes.format != OPENNOW_STREAMER_PLANE_FORMAT_NV12
             && planes.format != OPENNOW_STREAMER_PLANE_FORMAT_YUV420P)) {
@@ -203,7 +246,7 @@ GLuint OpenGLYuvRenderer::render(const OpenNowStreamerVideoPlanes &planes, QStri
 
 void OpenGLYuvRenderer::release()
 {
-    if (!m_gl) return;
+    if (!m_gl || !QOpenGLContext::currentContext()) return;
     auto *gl = m_gl;
     auto reset = [gl](PlaneTexture &plane) {
         if (plane.id) gl->glDeleteTextures(1, &plane.id);

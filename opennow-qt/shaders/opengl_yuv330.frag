@@ -14,7 +14,7 @@ void main()
 {
     vec2 source = clamp(v_uv, vec2(0.0), vec2(1.0));
     float y = texture(u_luma, source).r;
-    vec2 uv = source * 0.5 + u_chroma_offset;
+    vec2 uv = clamp(source + u_chroma_offset, vec2(0.0), vec2(1.0));
     float u;
     float v;
     if (u_format == 1) {

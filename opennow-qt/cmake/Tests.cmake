@@ -1196,6 +1196,7 @@ if(BUILD_TESTING)
     )
     qt_add_resources(opennow-streamvideo-tests "opennow-stream-test-glsl330"
         PREFIX "/opennow/opengl330"
+        BASE "shaders"
         FILES shaders/opengl_yuv330.vert shaders/opengl_yuv330.frag
     )
     target_link_libraries(opennow-streamvideo-tests PRIVATE
@@ -1232,6 +1233,7 @@ if(BUILD_TESTING)
             PREFIX "/opennow/shaders" BASE "shaders" FILES ${OPENNOW_STREAM_SHADERS})
         qt_add_resources(opennow-nativeframegeneration-tests "opennow-native-framegen-glsl330"
             PREFIX "/opennow/opengl330"
+            BASE "shaders"
             FILES shaders/opengl_yuv330.vert shaders/opengl_yuv330.frag)
         if(OPENNOW_XVFB_RUN)
             add_test(NAME opennow-nativeframegeneration-tests
