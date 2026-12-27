@@ -19,6 +19,7 @@
 #ifdef OPENNOW_EMBEDDED_STREAMER
 #include "streaming/NativeStreamRuntime.h"
 #endif
+#include "streaming/platform/MpvVideoBridge.h"
 #include "app/SingleInstance.h"
 #include "streaming/StreamVideoItem.h"
 #include "media/ThumbnailGenerator.h"
@@ -143,13 +144,20 @@ static int runApplicationSession(int argc, char *argv[], QString &restartExecuta
     // OpenGL presentation path uploads planar Y/UV textures to the GPU and converts
     // YUV->RGB in a GLSL 330 shader. H.264 uses VA-API over DRM (/dev/dri/renderD128,
     // LIBVA_DRIVER_NAME=i965) with a clean fallback to FFmpeg software decoding.
+    const bool externalMpv = qEnvironmentVariable("OPENNOW_VIDEO_BACKEND").trimmed()
+        .compare(u"mpv"_s, Qt::CaseInsensitive) == 0;
     QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
     qputenv("QSG_RHI_BACKEND", "opengl");
     qputenv("OPENNOW_LINUX_GRAPHICS_API", "opengl");
     qputenv("OPENNOW_NATIVE_VIDEO_BACKEND", "auto");
     if (qEnvironmentVariableIsEmpty("LIBVA_DRIVER_NAME"))
         qputenv("LIBVA_DRIVER_NAME", "i965");
-    qInfo("Linux graphics API: OpenGL 3.3; VA-API DRM (i965) for H.264 preferred, software fallback");
+    if (externalMpv) {
+        qputenv("QT_QPA_PLATFORM", "xcb");
+        qInfo("[mpv-out] OPENNOW_VIDEO_BACKEND=mpv: external /usr/bin/mpv VA-API output; QT_QPA_PLATFORM=xcb");
+    } else {
+        qInfo("Linux graphics API: OpenGL 3.3; VA-API DRM (i965) for H.264 preferred, software fallback");
+    }
 #elif defined(Q_OS_LINUX) || (defined(Q_OS_FREEBSD) && QT_CONFIG(vulkan))
     // FreeBSD keeps Qt's default API when Qt was built without Vulkan, instead of selecting a
     // renderer that does not exist. NO_SOFT_RENDERING still rejects such a build below.
@@ -375,6 +383,8 @@ static int runApplicationSession(int argc, char *argv[], QString &restartExecuta
     qmlRegisterType<WindowTheme>("OpenNOW", 1, 0, "WindowTheme");
     qmlRegisterType<WindowWheelRegion>("OpenNOW", 1, 0, "WindowWheelRegion");
     qmlRegisterType<QTimer>("OpenNOW", 1, 0, "NativeTimer");
+    qmlRegisterSingletonType<MpvVideoBridge>("OpenNOW", 1, 0, "MpvVideoBridge",
+        [](QQmlEngine *, QJSEngine *) -> QObject * { return new MpvVideoBridge(); });
     qmlRegisterUncreatableType<MacAwdlController>("OpenNOW", 1, 0, "MacAwdlController",
                                                 u"Use the application-owned MacAwdl instance"_s);
     MacAwdlController macAwdl;

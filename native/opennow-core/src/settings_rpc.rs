@@ -24,6 +24,7 @@ pub fn dispatch(
 }
 
 fn apply(settings: &mut SettingsStore, method: &str, params: &Value) -> DispatchResult {
+    let mpv_video = crate::streamer::mpv_video_enabled();
     match method {
         "settings.get" => {
             let mut current = settings.all();
@@ -35,6 +36,11 @@ fn apply(settings: &mut SettingsStore, method: &str, params: &Value) -> Dispatch
                 ) {
                     current["nativeVideoBackend"] = json!(forced);
                 }
+            }
+            if mpv_video {
+                current["codec"] = json!("h264");
+                current["colorQuality"] = json!("8bit_420");
+                current["enableHdr"] = json!(false);
             }
             Ok((
                 json!({"settings":current, "keyboardLayouts":crate::language::keyboard_choices()}),

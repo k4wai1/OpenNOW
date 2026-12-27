@@ -370,6 +370,10 @@ impl StreamerService {
         }
         let mut fallbacks = Vec::new();
         let mut hdr = settings["enableHdr"].as_bool() == Some(true);
+        let mpv_video = mpv_video_enabled();
+        if mpv_video {
+            hdr = false;
+        }
         if hdr && capabilities["nativeHdrSupported"].as_bool() != Some(true) {
             hdr = false;
             fallbacks.push(
@@ -383,6 +387,9 @@ impl StreamerService {
             .as_str()
             .filter(|color| matches!(*color, "8bit_420" | "8bit_444" | "10bit_420" | "10bit_444"))
             .unwrap_or("8bit_420");
+        if mpv_video {
+            color = "8bit_420";
+        }
         if software_requested && (hdr || color != "8bit_420") {
             fallbacks.push(format!(
                 "{}{color} was requested, but software decoding presents 8-bit 4:2:0 SDR only. Falling back to 8-bit 4:2:0 SDR.",
@@ -465,7 +472,9 @@ impl StreamerService {
             .as_str()
             .unwrap_or("auto")
             .to_ascii_lowercase();
-        let mut fixed_codec = if requested == "auto" {
+        let mut fixed_codec = if mpv_video {
+            Some("h264")
+        } else if requested == "auto" {
             None
         } else {
             Some(normalize_codec_name(&requested).ok_or_else(|| invalid("Unknown video codec"))?)
@@ -1085,6 +1094,11 @@ fn streamer_command(executable: &Path, settings: &Value) -> Command {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    if mpv_video_enabled() {
+        command
+            .env("OPENNOW_VIDEO_BACKEND", "mpv")
+            .env("OPENNOW_NATIVE_VIDEO_BACKEND", "auto");
+    }
     command
 }
 
@@ -1152,6 +1166,12 @@ fn probe_capabilities(executable: &Path, settings: &Value) -> Result<Value, Stre
     let _ = reader.join();
     let _ = stderr_reader.join();
     Ok(capabilities)
+}
+
+pub(crate) fn mpv_video_enabled() -> bool {
+    std::env::var("OPENNOW_VIDEO_BACKEND")
+        .map(|value| value.trim().eq_ignore_ascii_case("mpv"))
+        .unwrap_or(false)
 }
 
 pub(crate) fn requested_embedded_backend(settings: &Value) -> String {

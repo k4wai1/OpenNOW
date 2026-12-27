@@ -112,10 +112,32 @@ fn selected_window_system_for(
 
 fn capabilities() -> &'static LinuxCapabilitySnapshot {
     static CAPABILITIES: OnceLock<LinuxCapabilitySnapshot> = OnceLock::new();
-    CAPABILITIES.get_or_init(LinuxCapabilitySnapshot::probe)
+    CAPABILITIES.get_or_init(|| {
+        #[cfg(target_os = "linux")]
+        if crate::linux_mpv::mpv_video_enabled() {
+            return LinuxCapabilitySnapshot {
+                decoders: Vec::new(),
+                presentation: PresentationCapability {
+                    available: true,
+                    api: "opengl",
+                    window_systems: vec!["x11"],
+                    detail: "External /usr/bin/mpv VA-API video output".to_owned(),
+                },
+            };
+        }
+        LinuxCapabilitySnapshot::probe()
+    })
 }
 
 pub(crate) fn select_video_path() -> LinuxVideoSelection {
+    #[cfg(target_os = "linux")]
+    if crate::linux_mpv::mpv_video_enabled() {
+        return LinuxVideoSelection {
+            path: LinuxVideoPath::Hardware(DecoderPreference::SoftwareOnly),
+            use_vulkan_output: false,
+            fallback_reason: None,
+        };
+    }
     select_video_path_for(
         std::env::var(VIDEO_BACKEND_ENV).ok().as_deref(),
         capabilities(),
@@ -140,6 +162,14 @@ pub(crate) fn select_embedded_video_path(
     } else {
         &requested
     };
+    #[cfg(target_os = "linux")]
+    if crate::linux_mpv::mpv_video_enabled() {
+        return LinuxVideoSelection {
+            path: LinuxVideoPath::Hardware(DecoderPreference::SoftwareOnly),
+            use_vulkan_output: false,
+            fallback_reason: None,
+        };
+    }
     if requested == "mediacodec" {
         return select_mediacodec(stream);
     }
@@ -453,6 +483,25 @@ fn backend_unavailable_reason(capabilities: &LinuxCapabilitySnapshot, prefix: &s
 }
 
 pub(crate) fn video_backends() -> Vec<VideoBackendCapability> {
+    #[cfg(target_os = "linux")]
+    if crate::linux_mpv::mpv_video_enabled() {
+        return vec![VideoBackendCapability {
+            backend: "mpv",
+            platform: "linux",
+            codecs: vec![CodecCapability {
+                codec: "h264",
+                available: true,
+                color_qualities: Some(vec!["8bit_420"]),
+                hdr_color_qualities: None,
+                hdr_supported: Some(false),
+                max_decode_dimensions: None,
+                reason: None,
+            }],
+            zero_copy_modes: vec!["vaapi-drm"],
+            available: true,
+            reason: None,
+        }];
+    }
     let capabilities = capabilities();
     let window_system = selected_window_system();
     vec![

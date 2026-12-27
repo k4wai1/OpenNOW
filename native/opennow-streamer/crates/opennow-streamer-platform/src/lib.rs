@@ -6,6 +6,8 @@ mod h264;
 mod linux_backend;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod linux_frame_pacing;
+#[cfg(target_os = "linux")]
+pub(crate) mod linux_mpv;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod linux_xinput;
 #[cfg(target_os = "macos")]

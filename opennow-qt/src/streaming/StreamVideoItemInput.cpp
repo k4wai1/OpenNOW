@@ -3,6 +3,9 @@
 #include "input/platform/WaylandPointerCapture.h"
 #include "input/platform/MacPointerCapture.h"
 #include "streaming/NativeStreamRuntime.h"
+#ifdef Q_OS_LINUX
+#include "streaming/platform/MpvVideoBridge.h"
+#endif
 
 #include <QCursor>
 #include <QClipboard>
@@ -1002,16 +1005,31 @@ void StreamVideoItem::syncCaptureState()
         if (m_relativeMouse) desired = desired && m_macPointer->locked();
     }
     bool rawInput = false;
+    const bool mpvBridge = MpvVideoBridge::isActive();
+#if defined(Q_OS_LINUX)
+    const std::uintptr_t x11Window = window() && !WaylandPointerCapture::isWayland()
+        && QGuiApplication::platformName() == QStringLiteral("xcb")
+        ? static_cast<std::uintptr_t>(window()->winId()) : 0;
+    if (mpvBridge && x11Window)
+        MpvVideoBridge::publishHostWindow(x11Window);
+#else
+    const std::uintptr_t x11Window = 0;
+#endif
     if (s_nativeRuntime && s_nativeRuntime->running()) {
         s_nativeRuntime->setCaptureActive(
             desired, m_relativeMouse,
-            window() && !WaylandPointerCapture::isWayland()
 #if defined(Q_OS_LINUX)
-                && QGuiApplication::platformName() == QStringLiteral("xcb")
-#endif
+            x11Window,
+#else
+            window() && !WaylandPointerCapture::isWayland()
                 ? static_cast<std::uintptr_t>(window()->winId()) : 0,
+#endif
             &rawInput);
     }
+#if defined(Q_OS_LINUX)
+    if (mpvBridge && x11Window)
+        MpvVideoBridge::setCaptureActive(desired && m_relativeMouse, x11Window);
+#endif
     m_rawInputActive = desired && rawInput;
     const auto changed = m_captureActive != desired;
     m_captureActive = desired;
@@ -1046,6 +1064,10 @@ void StreamVideoItem::releaseInput()
     else m_pressedMouseButtons.clear();
     ungrabMouse();
     releaseCursorConfinement();
+#if defined(Q_OS_LINUX)
+    if (MpvVideoBridge::isActive() && window())
+        MpvVideoBridge::setCaptureActive(false, static_cast<std::uintptr_t>(window()->winId()));
+#endif
     // Remember the newest server mode across focus loss without re-entering
     // syncCaptureState() or acquiring a new grab while releasing the old one.
     if (pendingRelativeMouse && m_relativeMouse != *pendingRelativeMouse) {

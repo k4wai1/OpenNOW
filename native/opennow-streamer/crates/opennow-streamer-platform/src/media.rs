@@ -953,6 +953,8 @@ struct SharedPipeline {
     linux_video_mid: Mutex<String>,
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     linux_codec: MediaVideoCodec,
+    #[cfg(target_os = "linux")]
+    mpv_output: Mutex<Option<crate::linux_mpv::MpvVideoOutput>>,
 }
 
 #[derive(Clone)]
@@ -1144,6 +1146,8 @@ impl MediaSession {
             linux_video_mid: Mutex::new(String::new()),
             #[cfg(any(target_os = "linux", target_os = "freebsd"))]
             linux_codec: stream.codec,
+            #[cfg(target_os = "linux")]
+            mpv_output: Mutex::new(None),
         });
         let video_shared = Arc::clone(&shared);
         let video_worker = thread::Builder::new()
@@ -1293,6 +1297,8 @@ impl MediaSession {
             linux_software_fallback: software_fallback,
             linux_video_mid: Mutex::new(String::new()),
             linux_codec: stream.codec,
+            #[cfg(target_os = "linux")]
+            mpv_output: Mutex::new(None),
         });
         let video_shared = Arc::clone(&shared);
         let video_commands = host_commands.clone();
@@ -1353,6 +1359,16 @@ impl MediaSession {
             Arc<crate::SharedVulkanDevice>,
         >,
     ) -> Result<Self, String> {
+        #[cfg(target_os = "linux")]
+        if crate::linux_mpv::mpv_video_enabled() {
+            return Self::spawn_embedded_linux_mpv(
+                output,
+                feedback,
+                host_commands,
+                config,
+                frames,
+            );
+        }
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         {
             return Self::spawn_embedded_linux(
@@ -1497,6 +1513,8 @@ impl MediaSession {
             linux_software_fallback: Arc::new(AtomicBool::new(false)),
             linux_video_mid: Mutex::new(String::new()),
             linux_codec: stream.codec,
+            #[cfg(target_os = "linux")]
+            mpv_output: Mutex::new(None),
         });
         let video_shared = Arc::clone(&shared);
         let video_worker = thread::Builder::new()
@@ -1552,6 +1570,82 @@ impl MediaSession {
             linux_monitor: Some(linux_monitor),
             embedded_host_worker: None,
             embedded_frames: Some(embedded_frames),
+            host_commands,
+        })
+    }
+
+    #[cfg(target_os = "linux")]
+    fn spawn_embedded_linux_mpv(
+        output: Arc<OutputBuffers>,
+        feedback: Sender<MediaFeedback>,
+        host_commands: Sender<HostCommand>,
+        config: MediaSessionConfig<'_>,
+        frames: crate::GraphicsFramePublisher,
+    ) -> Result<Self, String> {
+        use crate::linux_mpv::MpvVideoOutput;
+
+        let MediaSessionConfig {
+            stream,
+            audio_device,
+        } = config;
+        if stream.codec != MediaVideoCodec::H264
+            || stream.hdr
+            || stream.color_quality != crate::MediaColorQuality::EightBit420
+        {
+            return Err(
+                "External mpv backend requires H.264 8-bit 4:2:0 SDR (Sandy Bridge VA-API only)"
+                    .to_owned(),
+            );
+        }
+        let mpv = MpvVideoOutput::start(stream.width, stream.height)?;
+        let packets = mpv.sender();
+        let pid = mpv.pid;
+        eprintln!(
+            "[mpv-out] embedded H.264 passthrough active pid={pid} {}x{} (no streamer decoder)",
+            stream.width, stream.height
+        );
+        let shared = Arc::new(SharedPipeline {
+            video: Arc::new(VideoQueue::new(video_queue_capacity(stream.fps))),
+            audio: Arc::new(BoundedQueue::new(AUDIO_QUEUE_CAPACITY)),
+            output,
+            feedback,
+            paused: AtomicBool::new(false),
+            video_desynced: AtomicBool::new(true),
+            keyframe_requested: AtomicBool::new(false),
+            stopped: AtomicBool::new(false),
+            recording_tap: RecordingTap::default(),
+            replay_tap: crate::replay::ReplayTap::default(),
+            stream,
+            linux_session: Mutex::new(None),
+            linux_software_fallback: Arc::new(AtomicBool::new(false)),
+            linux_video_mid: Mutex::new(String::new()),
+            linux_codec: MediaVideoCodec::H264,
+            mpv_output: Mutex::new(Some(mpv)),
+        });
+        let video_shared = Arc::clone(&shared);
+        let video_worker = thread::Builder::new()
+            .name("opennow-mpv-bitstream-submit".to_owned())
+            .spawn(move || run_embedded_linux_mpv_video(video_shared, packets))
+            .map_err(|error| format!("failed to start mpv bitstream submitter: {error}"))?;
+        let audio_shared = Arc::clone(&shared);
+        let audio_worker = match thread::Builder::new()
+            .name("opennow-embedded-linux-audio-submit".to_owned())
+            .spawn(move || run_embedded_linux_audio(audio_shared))
+        {
+            Ok(worker) => worker,
+            Err(error) => {
+                shared.video.close();
+                let _ = video_worker.join();
+                return Err(format!("failed to start embedded Linux audio submitter: {error}"));
+            }
+        };
+        Ok(Self {
+            sink: MediaSink { shared },
+            video_worker: Some(video_worker),
+            audio_worker: Some(audio_worker),
+            linux_monitor: None,
+            embedded_host_worker: None,
+            embedded_frames: Some(frames),
             host_commands,
         })
     }
@@ -2007,6 +2101,8 @@ impl MediaSession {
             linux_video_mid: Mutex::new(String::new()),
             #[cfg(any(target_os = "linux", target_os = "freebsd"))]
             linux_codec: stream.codec,
+            #[cfg(target_os = "linux")]
+            mpv_output: Mutex::new(None),
         });
         let video_shared = Arc::clone(&shared);
         let video_worker = thread::Builder::new()
@@ -2803,6 +2899,16 @@ impl MediaControl {
         let already_stopped = self.shared.stopped.swap(true, Ordering::AcqRel);
         self.shared.video.close();
         self.shared.audio.close();
+        #[cfg(target_os = "linux")]
+        if let Some(mpv) = self
+            .shared
+            .mpv_output
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .take()
+        {
+            drop(mpv);
+        }
         if already_stopped {
             return;
         }
@@ -3426,6 +3532,88 @@ fn linux_keyframe_retry_due(
         None => {
             *waiting_since = Some(now);
             false
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn run_embedded_linux_mpv_video(
+    shared: Arc<SharedPipeline>,
+    packets: std::sync::mpsc::SyncSender<crate::linux_mpv::MpvPacket>,
+) {
+    use crate::linux_mpv::{MpvPacket, ParameterSetCache};
+    use std::sync::mpsc::TrySendError;
+
+    let mut parameter_sets = ParameterSetCache::default();
+    let mut discarding = true;
+    let mut drain_pending = false;
+    while let Some(frame) = shared.video.pop() {
+        if shared.paused.load(Ordering::Acquire) {
+            continue;
+        }
+        *shared
+            .linux_video_mid
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = frame.mid.clone();
+        if frame.codec != MediaCodec::H264 {
+            let _ = shared.feedback.send(MediaFeedback::DecoderError {
+                codec: shared.linux_codec.label(),
+                message: "external mpv backend accepts H.264 Annex-B only".to_owned(),
+            });
+            discarding = true;
+            drain_pending = true;
+            request_linux_keyframe(&shared, "external mpv backend requires H.264");
+            continue;
+        }
+        let keyframe = frame.keyframe;
+        let prepared = parameter_sets.prepare(&frame.data, keyframe);
+        if keyframe && prepared.is_none() {
+            discarding = true;
+            request_linux_keyframe(&shared, "external mpv backend is waiting for H.264 SPS/PPS");
+            continue;
+        }
+        if discarding {
+            if !keyframe {
+                continue;
+            }
+            discarding = false;
+            drain_pending = true;
+        }
+        let Some(data) = prepared else {
+            continue;
+        };
+        if drain_pending {
+            match packets.try_send(MpvPacket::DiscardUntilIdr) {
+                Ok(()) => drain_pending = false,
+                Err(TrySendError::Full(_)) => {
+                    discarding = true;
+                    continue;
+                }
+                Err(TrySendError::Disconnected(_)) => break,
+            }
+        }
+        match packets.try_send(MpvPacket::AnnexB(data)) {
+            Ok(()) => {
+                report_video_frame_accepted(&shared, &frame);
+                if keyframe {
+                    shared.video_desynced.store(false, Ordering::Release);
+                    shared.keyframe_requested.store(false, Ordering::Release);
+                }
+            }
+            Err(TrySendError::Full(_)) => {
+                crate::linux_mpv::log_channel_full();
+                shared.video_desynced.store(true, Ordering::Release);
+                discarding = true;
+                drain_pending = true;
+                request_linux_keyframe(&shared, "external mpv stdin queue overflow");
+            }
+            Err(TrySendError::Disconnected(_)) => {
+                let _ = shared.feedback.send(MediaFeedback::DecoderError {
+                    codec: shared.linux_codec.label(),
+                    message: "external mpv video output exited".to_owned(),
+                });
+                break;
+            }
         }
     }
 }
@@ -4877,6 +5065,8 @@ mod tests {
             linux_software_fallback: Arc::new(AtomicBool::new(false)),
             linux_video_mid: Mutex::new(String::new()),
             linux_codec: stream.codec,
+            #[cfg(target_os = "linux")]
+            mpv_output: Mutex::new(None),
         };
         let format = |pixel_format| StreamFormat {
             pixel_format,
@@ -5672,6 +5862,8 @@ mod tests {
             linux_video_mid: Mutex::new(String::new()),
             #[cfg(any(target_os = "linux", target_os = "freebsd"))]
             linux_codec: MediaVideoCodec::H264,
+            #[cfg(target_os = "linux")]
+            mpv_output: Mutex::new(None),
         });
         (shared, receiver)
     }

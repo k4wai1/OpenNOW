@@ -106,6 +106,17 @@ target_link_libraries(opennow-qt PRIVATE
     SDL3::SDL3
 )
 if(CMAKE_SYSTEM_NAME MATCHES "^(Linux|FreeBSD)$")
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        find_package(X11 REQUIRED)
+        target_sources(opennow-qt PRIVATE
+            src/streaming/platform/MpvVideoBridge.cpp
+            src/streaming/platform/MpvVideoBridge.h)
+        target_link_libraries(opennow-qt PRIVATE X11::X11)
+    else()
+        target_sources(opennow-qt PRIVATE
+            src/streaming/platform/MpvVideoBridgeStub.cpp
+            src/streaming/platform/MpvVideoBridge.h)
+    endif()
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET Vulkan::Vulkan)
         target_link_libraries(opennow-qt PRIVATE Vulkan::Vulkan)
     endif()

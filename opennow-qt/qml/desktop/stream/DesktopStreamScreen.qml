@@ -121,7 +121,17 @@ FocusScope {
     onYChanged: publishCaptureRect()
     onWidthChanged: publishCaptureRect()
     onHeightChanged: publishCaptureRect()
-    Component.onCompleted: publishCaptureRect()
+    function syncMpvOverlay() {
+        MpvVideoBridge.setOverlayActive(MpvVideoBridge.isActive()
+            && (root.launchCovered || !root.streaming
+                || ShellStore.streamOverlayBlocksGameplayInput(AppController.overlay)))
+    }
+    onLaunchCoveredChanged: syncMpvOverlay()
+    onStreamingChanged: syncMpvOverlay()
+    Component.onCompleted: {
+        publishCaptureRect()
+        syncMpvOverlay()
+    }
 
     Connections {
         target: root.Window.window
@@ -220,6 +230,10 @@ FocusScope {
             root.clipboardPasteMessage = message
             clipboardPasteNotice.restart()
         }
+    }
+    Connections {
+        target: AppController
+        function onOverlayChanged() { root.syncMpvOverlay() }
     }
 
     function restoreStreamFocus() {
