@@ -67,6 +67,13 @@ for dir in /usr/lib/qt6/plugins /usr/lib/qt6/qml; do
     [ -d "$dir" ] || continue
     cp -a "$dir" "$STAGE/lib/qt6/"
 done
+for dir in /usr/lib /usr/lib64; do
+    for lib in "$dir"/libQt6*.so.* "$dir"/libicu*.so.* "$dir"/libpulse*.so.* \
+               "$dir"/libgst*.so.* "$dir"/libav*.so.* "$dir"/libsw*.so.*; do
+        [ -e "$lib" ] || continue
+        cp -a "$lib" "$STAGE/lib/"
+    done
+done
 for round in 1 2 3; do
     missing=$(
         find "$STAGE" -type f | while IFS= read -r f; do
