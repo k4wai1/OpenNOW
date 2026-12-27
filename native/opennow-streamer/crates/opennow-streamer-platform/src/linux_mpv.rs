@@ -271,7 +271,8 @@ fn run_writer(
     let mut playback_started = false;
     let mut frames = 0_u64;
     let mut bytes = 0_u64;
-    let started = Instant::now();
+    let epoch_started = Instant::now();
+    let mut window_started = Instant::now();
     let mut reported = Instant::now();
     loop {
         let timeout = if pending_bytes >= MAX_PENDING_BYTES {
@@ -343,7 +344,7 @@ fn run_writer(
         }
         backpressure.store(pending_bytes >= MAX_PENDING_BYTES / 2, Ordering::Release);
         if reported.elapsed() >= STATS_INTERVAL {
-            let secs = started.elapsed().as_secs_f64().max(0.001);
+            let secs = window_started.elapsed().as_secs_f64().max(0.001);
             eprintln!(
                 "[mpv-out] pid={pid} frames={frames} fps={:.1} bytes={bytes} pending={} KiB ({:.1} KiB/s)",
                 frames as f64 / secs,
@@ -364,13 +365,13 @@ fn run_writer(
                 in_flight: pending.len(),
                 oldest_in_flight_at: None,
                 epoch: 1,
-                epoch_started_at: Some(started),
+                epoch_started_at: Some(epoch_started),
                 unmatched_outputs: 0,
                 unmatched_submissions: 0,
             }));
             frames = 0;
             bytes = 0;
-            started = now;
+            window_started = now;
             reported = now;
         }
     }
