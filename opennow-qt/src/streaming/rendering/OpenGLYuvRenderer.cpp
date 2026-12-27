@@ -3,6 +3,7 @@
 #include <QFile>
 #include <QOpenGLContext>
 #include <QOpenGLFunctions_3_3_Core>
+#include <QOpenGLVersionFunctionsFactory>
 
 OpenGLYuvRenderer::OpenGLYuvRenderer() = default;
 
@@ -98,7 +99,8 @@ bool OpenGLYuvRenderer::uploadPlane(QOpenGLFunctions_3_3_Core *gl, PlaneTexture 
         gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        gl->glTexStorage2D(GL_TEXTURE_2D, 1, internalFormat, width, height);
+        gl->glTexImage2D(GL_TEXTURE_2D, 0, internalFormat, width, height, 0,
+                         format, GL_UNSIGNED_BYTE, nullptr);
         plane.width = width;
         plane.height = height;
     }
@@ -118,7 +120,7 @@ bool OpenGLYuvRenderer::uploadPlane(QOpenGLFunctions_3_3_Core *gl, PlaneTexture 
 GLuint OpenGLYuvRenderer::render(const OpenNowStreamerVideoPlanes &planes, QString *error)
 {
     auto *context = QOpenGLContext::currentContext();
-    auto *gl = context ? context->versionFunctions<QOpenGLFunctions_3_3_Core>() : nullptr;
+    auto *gl = context ? QOpenGLVersionFunctionsFactory::get<QOpenGLFunctions_3_3_Core>(context) : nullptr;
     if (!gl) {
         if (error) *error = QStringLiteral("OpenGL 3.3 core context is unavailable");
         return 0;
@@ -154,7 +156,8 @@ GLuint OpenGLYuvRenderer::render(const OpenNowStreamerVideoPlanes &planes, QStri
         gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        gl->glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, width, height);
+        gl->glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0,
+                         GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
         m_outputWidth = width;
         m_outputHeight = height;
     }
