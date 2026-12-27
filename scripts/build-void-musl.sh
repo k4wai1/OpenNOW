@@ -71,7 +71,7 @@ for round in 1 2 3; do
     missing=$(
         find "$STAGE" -type f | while IFS= read -r f; do
             readelf -h "$f" >/dev/null 2>&1 || continue
-            LD_LIBRARY_PATH="$STAGE/lib" ldd "$f" 2>/dev/null | awk '/not found/ {print $1} /Error loading shared library/ {sub(/:$/, "", $5); print $5}'
+            LD_LIBRARY_PATH="$STAGE/lib" ldd "$f" 2>&1 | awk '/not found/ {print $1} /Error loading shared library/ {sub(/:$/, "", $5); print $5}'
         done | sort -u)
     [ -z "$missing" ] && break
     for lib in $missing; do
