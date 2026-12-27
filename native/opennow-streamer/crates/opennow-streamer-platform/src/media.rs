@@ -1586,7 +1586,7 @@ impl MediaSession {
 
         let MediaSessionConfig {
             stream,
-            audio_device,
+            audio_device: _,
         } = config;
         if stream.codec != MediaVideoCodec::H264
             || stream.hdr

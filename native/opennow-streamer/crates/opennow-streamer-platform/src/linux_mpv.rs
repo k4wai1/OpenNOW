@@ -1,8 +1,8 @@
 use std::fs;
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TrySendError};
+use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -353,11 +353,6 @@ fn join_annex_b(nalus: Vec<Vec<u8>>) -> Vec<u8> {
         push_annex_b(&mut out, &nalu);
     }
     out
-}
-
-pub fn is_broken_pipe(error: &io::Error) -> bool {
-    error.kind() == io::ErrorKind::BrokenPipe
-        || error.raw_os_error() == Some(32)
 }
 
 pub fn log_channel_full() {

@@ -126,7 +126,6 @@ FocusScope {
             && (root.launchCovered || !root.streaming
                 || ShellStore.streamOverlayBlocksGameplayInput(AppController.overlay)))
     }
-    onLaunchCoveredChanged: syncMpvOverlay()
     onStreamingChanged: syncMpvOverlay()
     Component.onCompleted: {
         publishCaptureRect()
@@ -248,7 +247,10 @@ FocusScope {
         if (visible)
             focusRestoreTimer.restart()
     }
-    onLaunchCoveredChanged: if (!launchCovered) inputResyncTimer.restart()
+    onLaunchCoveredChanged: {
+        syncMpvOverlay()
+        if (!launchCovered) inputResyncTimer.restart()
+    }
 
     Keys.onPressed: event => {
         if (event.isAutoRepeat)
