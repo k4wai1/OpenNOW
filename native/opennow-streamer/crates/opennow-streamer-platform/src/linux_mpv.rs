@@ -7,7 +7,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, Sender, SyncSender};
 use std::sync::Arc;
-use std::thread::{self, JoinHandle};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::media::{DecodeTimingsReport, MediaFeedback};
@@ -361,7 +361,7 @@ fn run_writer(
                 output_calls_total: frames,
                 last_submission_at: Some(now),
                 last_output_at: Some(now),
-                in_flight: rx.len(),
+                in_flight: pending.len(),
                 oldest_in_flight_at: None,
                 epoch: 1,
                 epoch_started_at: Some(started),
