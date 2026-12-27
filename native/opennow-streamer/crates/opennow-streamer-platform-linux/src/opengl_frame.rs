@@ -33,6 +33,11 @@ impl LinuxOpenGLFrame {
                 "OpenGL presentation requires NV12 or YUV420P planes".to_owned(),
             ));
         }
+        if frame.dmabuf.is_some() || frame.vulkan.is_some() {
+            return Err(Error::InvalidFormat(
+                "OpenGL planar presentation requires CPU-downloaded NV12 frames, not GPU-only surfaces".to_owned(),
+            ));
+        }
         if frame.planes.len() != 2 && frame.planes.len() != 3 {
             return Err(Error::InvalidFormat(
                 "OpenGL presentation requires two or three 4:2:0 planes".to_owned(),

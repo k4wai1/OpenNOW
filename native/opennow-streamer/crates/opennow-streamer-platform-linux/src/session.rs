@@ -1661,6 +1661,7 @@ fn open_decoder(
             if config.codec != VideoCodec::H264
                 || format.pixel_format == crate::PixelFormat::P010
                 || format.color_transfer != crate::ColorTransfer::Sdr
+                || std::env::var("OPENNOW_LINUX_GRAPHICS_API").as_deref() == Ok("opengl")
             {
                 return Ok(Box::new(crate::video::FfmpegDecoder::open(
                     config.codec,
