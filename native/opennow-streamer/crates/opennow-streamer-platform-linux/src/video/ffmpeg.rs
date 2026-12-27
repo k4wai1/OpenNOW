@@ -591,7 +591,10 @@ impl FfmpegDecoder {
         }
         let allow_cpu_conversion = cpu_conversion_allowed(metadata, actual_pixel);
         let vaapi_cpu_transfer = vaapi_cpu_transfer_allowed(self.mode, metadata, actual_pixel);
-        if matches!(self.mode, FfmpegMode::Vulkan | FfmpegMode::Vaapi) && selected_hardware {
+        if !opengl_planar_requested()
+            && matches!(self.mode, FfmpegMode::Vulkan | FfmpegMode::Vaapi)
+            && selected_hardware
+        {
             let output = if self.mode == FfmpegMode::Vulkan && allow_cpu_conversion {
                 let direct_vulkan =
                     map_vulkan_frame_direct(decoded, self.last_timestamp_us, metadata)
@@ -671,6 +674,15 @@ impl FfmpegDecoder {
                 Subsystem::Ffmpeg,
                 "HDR/10-bit/4:4:4 frame has no supported zero-copy decode path",
             ));
+        }
+        if opengl_planar_requested() && self.mode == FfmpegMode::Vaapi {
+            static REPORTED: std::sync::atomic::AtomicBool =
+                std::sync::atomic::AtomicBool::new(false);
+            if !REPORTED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                eprintln!(
+                    "VA-API DRM: OpenGL planar presentation; downloading decoded frames to CPU NV12 via av_hwframe_transfer_data"
+                );
+            }
         }
         let software_frame;
         let source = if self
