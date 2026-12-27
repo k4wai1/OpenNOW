@@ -78,7 +78,7 @@ for round in 1 2 3; do
         case "$lib" in
             libva*|libdrm*|libGL*|libEGL*|libgbm*|libvulkan*|libc.musl*) continue ;;
         esac
-        candidate=$(find /usr/lib /lib -name "$lib" -type f 2>/dev/null | head -1)
+        candidate=$(find /usr/lib /lib -name "$lib" 2>/dev/null | head -1)
         [ -n "$candidate" ] && cp -a "$candidate" "$STAGE/lib/"
     done
 done
