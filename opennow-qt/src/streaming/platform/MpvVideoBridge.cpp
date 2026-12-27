@@ -1,18 +1,19 @@
-#include <X11/Xlib.h>
-#include <X11/Xutil.h>
-
 #include "MpvVideoBridge.h"
 
-#include <QCoreApplication>
-#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
-#include <QGuiApplication>
 #include <QLoggingCategory>
 
-#include <cstdio>
+#include <X11/Xatom.h>
+#include <X11/Xlib.h>
+#include <X11/Xutil.h>
+#undef Bool
+#undef None
+#undef Status
+#undef True
+#undef False
+
 #include <mutex>
-#include <unistd.h>
 
 Q_LOGGING_CATEGORY(lcMpvBridge, "opennow.mpv")
 
@@ -22,7 +23,7 @@ std::mutex g_mutex;
 Display *g_display = nullptr;
 quintptr g_hostWindow = 0;
 quintptr g_mpvWindow = 0;
-Cursor g_blankCursor = None;
+Cursor g_blankCursor = 0;
 
 Display *display()
 {
@@ -64,16 +65,16 @@ quintptr findMpvChild(Display *dpy, quintptr parent, quint32 pid)
         return 0;
     quintptr found = 0;
     quintptr lastChild = 0;
-    const Atom netWmPid = XInternAtom(dpy, "_NET_WM_PID", True);
+    const Atom netWmPid = XInternAtom(dpy, "_NET_WM_PID", 1);
     for (unsigned int i = 0; i < count; ++i) {
         lastChild = static_cast<quintptr>(children[i]);
-        if (netWmPid != None) {
-            Atom type = None;
+        if (netWmPid != 0) {
+            Atom type = 0;
             int format = 0;
             unsigned long items = 0;
             unsigned long remaining = 0;
             unsigned char *data = nullptr;
-            if (XGetWindowProperty(dpy, children[i], netWmPid, 0, 1, False, XA_CARDINAL,
+            if (XGetWindowProperty(dpy, children[i], netWmPid, 0, 1, 0, XA_CARDINAL,
                                    &type, &format, &items, &remaining, &data) == Success
                 && format == 32 && items >= 1 && data) {
                 const auto childPid = *reinterpret_cast<unsigned long *>(data);
@@ -85,12 +86,12 @@ quintptr findMpvChild(Display *dpy, quintptr parent, quint32 pid)
         }
         if (found)
             break;
-        char *windowClass = nullptr;
-        if (XFetchName(dpy, children[i], &windowClass) == Success && windowClass) {
-            const QString title = QString::fromLocal8Bit(windowClass);
+        char *windowName = nullptr;
+        if (XFetchName(dpy, children[i], &windowName) == Success && windowName) {
+            const QString title = QString::fromLocal8Bit(windowName);
             if (title.contains(QStringLiteral("OpenNOW Video"), Qt::CaseInsensitive))
                 found = static_cast<quintptr>(children[i]);
-            XFree(windowClass);
+            XFree(windowName);
         }
         if (found)
             break;
@@ -104,7 +105,7 @@ quintptr findMpvChild(Display *dpy, quintptr parent, quint32 pid)
 
 Cursor blankCursor(Display *dpy)
 {
-    if (g_blankCursor != None)
+    if (g_blankCursor != 0)
         return g_blankCursor;
     const Window root = DefaultRootWindow(dpy);
     Pixmap pixmap = XCreatePixmap(dpy, root, 1, 1, 1);
@@ -153,11 +154,11 @@ void MpvVideoBridge::setCaptureActive(bool active, quintptr windowId)
         return;
     const Window window = static_cast<Window>(windowId);
     if (active) {
-        XGrabPointer(dpy, window, False,
+        XGrabPointer(dpy, window, 0,
                      ButtonPressMask | ButtonReleaseMask | PointerMotionMask
                          | ButtonMotionMask | EnterWindowMask | LeaveWindowMask,
                      GrabModeAsync, GrabModeAsync, window, blankCursor(dpy), CurrentTime);
-        XGrabKeyboard(dpy, window, False, GrabModeAsync, GrabModeAsync, CurrentTime);
+        XGrabKeyboard(dpy, window, 0, GrabModeAsync, GrabModeAsync, CurrentTime);
         XSetInputFocus(dpy, window, RevertToParent, CurrentTime);
         Window root = 0;
         int x = 0;
@@ -167,15 +168,15 @@ void MpvVideoBridge::setCaptureActive(bool active, quintptr windowId)
         unsigned int border = 0;
         unsigned int depth = 0;
         if (XGetGeometry(dpy, window, &root, &x, &y, &width, &height, &border, &depth)) {
-            XWarpPointer(dpy, None, window, 0, 0, 0, 0,
+            XWarpPointer(dpy, 0, window, 0, 0, 0, 0,
                          static_cast<int>(width / 2), static_cast<int>(height / 2));
         }
     } else {
         XUngrabPointer(dpy, CurrentTime);
         XUngrabKeyboard(dpy, CurrentTime);
-        XDefineCursor(dpy, window, None);
+        XDefineCursor(dpy, window, 0);
     }
-    XSync(dpy, False);
+    XSync(dpy, 0);
 }
 
 void MpvVideoBridge::setOverlayActive(bool active)
@@ -194,7 +195,7 @@ void MpvVideoBridge::setOverlayActive(bool active)
             XUnmapWindow(dpy, static_cast<Window>(child));
         else
             XMapRaised(dpy, static_cast<Window>(child));
-        XSync(dpy, False);
+        XSync(dpy, 0);
         qCDebug(lcMpvBridge) << "mpv child window" << child << "overlay" << active;
     }
 }
