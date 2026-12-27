@@ -227,17 +227,25 @@ pub struct LinuxSession {
 
 impl LinuxSession {
     pub fn start(config: SessionConfig) -> Result<Self> {
-        Self::start_inner(config, None)
+        Self::start_inner(config, None, true)
     }
 
     pub fn start_with_output_notifications(
         config: SessionConfig,
     ) -> Result<(Self, mpsc::Receiver<()>)> {
         let (ready, output) = mpsc::sync_channel(1);
-        Self::start_inner(config, Some(ready)).map(|session| (session, output))
+        Self::start_inner(config, Some(ready), true).map(|session| (session, output))
     }
 
-    fn start_inner(config: SessionConfig, ready: Option<mpsc::SyncSender<()>>) -> Result<Self> {
+    pub fn start_audio_only(config: SessionConfig) -> Result<Self> {
+        Self::start_inner(config, None, false)
+    }
+
+    fn start_inner(
+        config: SessionConfig,
+        ready: Option<mpsc::SyncSender<()>>,
+        start_video: bool,
+    ) -> Result<Self> {
         config.validate()?;
         let state = Arc::new(Mutex::new(LifecycleState::Starting));
         let video_commands = Arc::new(BoundedQueue::new(config.encoded_queue_depth));
@@ -249,7 +257,7 @@ impl LinuxSession {
         let (startup_tx, startup_rx) = mpsc::sync_channel(1);
         let decode_timings = DecodeTimingProbe::default();
         let video_close_error = Arc::new(Mutex::new(None));
-        let video_worker = {
+        let video_worker = if start_video {
             let config = config.clone();
             let state = Arc::clone(&state);
             let commands = Arc::clone(&video_commands);
@@ -257,7 +265,7 @@ impl LinuxSession {
             let events = Arc::clone(&events);
             let decode_timings = decode_timings.clone();
             let close_error = Arc::clone(&video_close_error);
-            thread::Builder::new()
+            let worker = thread::Builder::new()
                 .name("opennow-linux-video".to_owned())
                 .spawn(move || {
                     run_video_worker(
@@ -273,29 +281,33 @@ impl LinuxSession {
                         },
                     )
                 })
-                .map_err(|error| Error::io(Subsystem::Session, error))?
+                .map_err(|error| Error::io(Subsystem::Session, error))?;
+            match startup_rx.recv_timeout(Duration::from_secs(3)) {
+                Ok(Ok(_)) => {}
+                Ok(Err(error)) => {
+                    video_commands.close();
+                    let _ = worker.join();
+                    return Err(error);
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    video_commands.close();
+                    let _ = worker.join();
+                    return Err(Error::WorkerPanic("video startup"));
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    video_commands.close();
+                    let _ = worker.join();
+                    return Err(Error::backend(
+                        Subsystem::Session,
+                        "video worker startup timed out and was cancelled",
+                    ));
+                }
+            }
+            Some(worker)
+        } else {
+            transition_state(&state, LifecycleState::Running, &events);
+            None
         };
-        match startup_rx.recv_timeout(Duration::from_secs(3)) {
-            Ok(Ok(_)) => {}
-            Ok(Err(error)) => {
-                video_commands.close();
-                let _ = video_worker.join();
-                return Err(error);
-            }
-            Err(mpsc::RecvTimeoutError::Disconnected) => {
-                video_commands.close();
-                let _ = video_worker.join();
-                return Err(Error::WorkerPanic("video startup"));
-            }
-            Err(mpsc::RecvTimeoutError::Timeout) => {
-                video_commands.close();
-                let _ = video_worker.join();
-                return Err(Error::backend(
-                    Subsystem::Session,
-                    "video worker startup timed out and was cancelled",
-                ));
-            }
-        }
 
         let audio_unavailable = Arc::new(AtomicBool::new(false));
         let (audio_packets, audio_worker) = if let Some(audio_config) = config.audio.clone() {
@@ -320,7 +332,9 @@ impl LinuxSession {
                     Ok(worker) => worker,
                     Err(error) => {
                         video_commands.close();
-                        let _ = video_worker.join();
+                        if let Some(worker) = video_worker {
+                            let _ = worker.join();
+                        }
                         return Err(Error::io(Subsystem::Session, error));
                     }
                 }
@@ -331,14 +345,18 @@ impl LinuxSession {
                     queue.close();
                     let _ = worker.join();
                     video_commands.close();
-                    let _ = video_worker.join();
+                    if let Some(worker) = video_worker {
+                        let _ = worker.join();
+                    }
                     return Err(error);
                 }
                 Err(_) => {
                     queue.close();
                     let _ = worker.join();
                     video_commands.close();
-                    let _ = video_worker.join();
+                    if let Some(worker) = video_worker {
+                        let _ = worker.join();
+                    }
                     return Err(Error::backend(
                         Subsystem::Session,
                         "audio worker startup timed out",
@@ -362,7 +380,7 @@ impl LinuxSession {
             paused: AtomicBool::new(false),
             video_submit: Mutex::new(()),
             decode_timings,
-            video_worker: Some(video_worker),
+            video_worker,
             video_close_error,
             audio_worker,
         })

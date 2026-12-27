@@ -1586,7 +1586,7 @@ impl MediaSession {
 
         let MediaSessionConfig {
             stream,
-            audio_device: _,
+            audio_device,
         } = config;
         if stream.codec != MediaVideoCodec::H264
             || stream.hdr
@@ -1597,13 +1597,30 @@ impl MediaSession {
                     .to_owned(),
             );
         }
-        let mpv = MpvVideoOutput::start(stream.width, stream.height)?;
+        let mpv = MpvVideoOutput::start(stream.width, stream.height, feedback.clone())?;
         let packets = mpv.sender();
+        let backpressure = Arc::clone(&mpv.backpressure);
         let pid = mpv.pid;
         eprintln!(
-            "[mpv-out] embedded H.264 passthrough active pid={pid} {}x{} (no streamer decoder)",
+            "[mpv-out] embedded H.264 passthrough active pid={pid} {}x{} (no streamer video decoder)",
             stream.width, stream.height
         );
+        let mut audio_config = opennow_streamer_platform_linux::AudioConfig {
+            muted: Arc::clone(&output.audio_muted),
+            preference: opennow_streamer_platform_linux::AudioBackendPreference::AlsaOnly,
+            ..Default::default()
+        };
+        audio_config.output_device = audio_device.device_name().unwrap_or_default().to_owned();
+        let format = opennow_streamer_platform_linux::StreamFormat::video_default(
+            stream.width,
+            stream.height,
+        )
+        .map_err(|error| error.to_string())?;
+        let mut session_config = opennow_streamer_platform_linux::SessionConfig::new(format);
+        session_config.audio = Some(audio_config);
+        let audio_session =
+            opennow_streamer_platform_linux::LinuxSession::start_audio_only(session_config)
+                .map_err(|error| format!("[mpv-out] audio output unavailable: {error}"))?;
         let shared = Arc::new(SharedPipeline {
             video: Arc::new(VideoQueue::new(video_queue_capacity(stream.fps))),
             audio: Arc::new(BoundedQueue::new(AUDIO_QUEUE_CAPACITY)),
@@ -1616,7 +1633,7 @@ impl MediaSession {
             recording_tap: RecordingTap::default(),
             replay_tap: crate::replay::ReplayTap::default(),
             stream,
-            linux_session: Mutex::new(None),
+            linux_session: Mutex::new(Some(audio_session)),
             linux_software_fallback: Arc::new(AtomicBool::new(false)),
             linux_video_mid: Mutex::new(String::new()),
             linux_codec: MediaVideoCodec::H264,
@@ -1625,7 +1642,7 @@ impl MediaSession {
         let video_shared = Arc::clone(&shared);
         let video_worker = thread::Builder::new()
             .name("opennow-mpv-bitstream-submit".to_owned())
-            .spawn(move || run_embedded_linux_mpv_video(video_shared, packets))
+            .spawn(move || run_embedded_linux_mpv_video(video_shared, packets, backpressure))
             .map_err(|error| format!("failed to start mpv bitstream submitter: {error}"))?;
         let audio_shared = Arc::clone(&shared);
         let audio_worker = match thread::Builder::new()
@@ -3540,8 +3557,10 @@ fn linux_keyframe_retry_due(
 fn run_embedded_linux_mpv_video(
     shared: Arc<SharedPipeline>,
     packets: std::sync::mpsc::SyncSender<crate::linux_mpv::MpvPacket>,
+    backpressure: Arc<std::sync::atomic::AtomicBool>,
 ) {
     use crate::linux_mpv::{MpvPacket, ParameterSetCache};
+    use std::sync::atomic::Ordering as AtomicOrdering;
     use std::sync::mpsc::TrySendError;
 
     let mut parameter_sets = ParameterSetCache::default();
@@ -3555,6 +3574,13 @@ fn run_embedded_linux_mpv_video(
             .linux_video_mid
             .lock()
             .unwrap_or_else(|error| error.into_inner()) = frame.mid.clone();
+        if backpressure.load(AtomicOrdering::Acquire) && !discarding {
+            crate::linux_mpv::log_channel_full();
+            shared.video_desynced.store(true, Ordering::Release);
+            discarding = true;
+            drain_pending = true;
+            request_linux_keyframe(&shared, "external mpv output backpressure");
+        }
         if frame.codec != MediaCodec::H264 {
             let _ = shared.feedback.send(MediaFeedback::DecoderError {
                 codec: shared.linux_codec.label(),
@@ -3592,7 +3618,7 @@ fn run_embedded_linux_mpv_video(
                 Err(TrySendError::Disconnected(_)) => break,
             }
         }
-        match packets.try_send(MpvPacket::AnnexB(data)) {
+        match packets.try_send(MpvPacket::AnnexB { data, keyframe }) {
             Ok(()) => {
                 report_video_frame_accepted(&shared, &frame);
                 if keyframe {
@@ -3608,10 +3634,12 @@ fn run_embedded_linux_mpv_video(
                 request_linux_keyframe(&shared, "external mpv stdin queue overflow");
             }
             Err(TrySendError::Disconnected(_)) => {
-                let _ = shared.feedback.send(MediaFeedback::DecoderError {
-                    codec: shared.linux_codec.label(),
-                    message: "external mpv video output exited".to_owned(),
-                });
+                if !shared.stopped.load(Ordering::Acquire) {
+                    let _ = shared.feedback.send(MediaFeedback::DecoderError {
+                        codec: shared.linux_codec.label(),
+                        message: "external mpv video output exited".to_owned(),
+                    });
+                }
                 break;
             }
         }

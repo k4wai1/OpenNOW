@@ -141,7 +141,15 @@ void MpvVideoBridge::publishHostWindow(quintptr windowId)
     if (!isActive() || !windowId)
         return;
     std::lock_guard<std::mutex> lock(g_mutex);
+    const bool windowChanged = g_hostWindow != windowId;
     g_hostWindow = windowId;
+    const QString runtimeDir = QString::fromLocal8Bit(qgetenv("XDG_RUNTIME_DIR"));
+    if (runtimeDir.isEmpty())
+        return;
+    if (windowChanged) {
+        QFile::remove(QDir(runtimeDir).filePath(QStringLiteral("opennow-mpv-pid")));
+        QFile::remove(runtimePath(QStringLiteral("mpv-pid")));
+    }
     const QString path = runtimePath(QStringLiteral("mpv-wid"));
     if (path.isEmpty())
         return;
@@ -150,8 +158,7 @@ void MpvVideoBridge::publishHostWindow(quintptr windowId)
         file.write(QByteArray::number(static_cast<unsigned long long>(windowId)));
         file.flush();
     }
-    const QString sharedPath = QDir(QString::fromLocal8Bit(qgetenv("XDG_RUNTIME_DIR")))
-        .filePath(QStringLiteral("opennow-mpv-wid"));
+    const QString sharedPath = QDir(runtimeDir).filePath(QStringLiteral("opennow-mpv-wid"));
     QFile shared(sharedPath);
     if (shared.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
         shared.write(QByteArray::number(static_cast<unsigned long long>(windowId)));
@@ -168,13 +175,17 @@ void MpvVideoBridge::setCaptureActive(bool active, quintptr windowId)
     if (!dpy)
         return;
     const Window window = static_cast<Window>(windowId);
+    XSync(dpy, 0);
     if (active) {
-        XGrabPointer(dpy, window, 0,
+        const int pointer = XGrabPointer(dpy, window, 0,
                      ButtonPressMask | ButtonReleaseMask | PointerMotionMask
                          | ButtonMotionMask | EnterWindowMask | LeaveWindowMask,
                      GrabModeAsync, GrabModeAsync, window, blankCursor(dpy), CurrentTime);
-        XGrabKeyboard(dpy, window, 0, GrabModeAsync, GrabModeAsync, CurrentTime);
+        const int keyboard = XGrabKeyboard(dpy, window, 0, GrabModeAsync, GrabModeAsync, CurrentTime);
         XSetInputFocus(dpy, window, RevertToParent, CurrentTime);
+        if (pointer != GrabSuccess || keyboard != GrabSuccess) {
+            qCWarning(lcMpvBridge) << "X11 grab failed" << pointer << keyboard;
+        }
         Window root = 0;
         int x = 0;
         int y = 0;
@@ -182,7 +193,8 @@ void MpvVideoBridge::setCaptureActive(bool active, quintptr windowId)
         unsigned int height = 0;
         unsigned int border = 0;
         unsigned int depth = 0;
-        if (XGetGeometry(dpy, window, &root, &x, &y, &width, &height, &border, &depth)) {
+        if (pointer == GrabSuccess
+            && XGetGeometry(dpy, window, &root, &x, &y, &width, &height, &border, &depth)) {
             XWarpPointer(dpy, 0, window, 0, 0, 0, 0,
                          static_cast<int>(width / 2), static_cast<int>(height / 2));
         }

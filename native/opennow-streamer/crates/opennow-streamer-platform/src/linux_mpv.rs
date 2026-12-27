@@ -1,20 +1,26 @@
+use std::collections::VecDeque;
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
+use std::os::unix::io::AsRawFd;
 use std::path::PathBuf;
-use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, Sender, SyncSender};
+use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
+
+use crate::media::{DecodeTimingsReport, MediaFeedback};
 
 const MPV_ENV: &str = "OPENNOW_VIDEO_BACKEND";
 const APP_PID_ENV: &str = "OPENNOW_APP_PID";
 const CHANNEL_CAPACITY: usize = 8;
+const MAX_PENDING_BYTES: usize = 1 << 20;
 const STATS_INTERVAL: Duration = Duration::from_secs(2);
-const SHUTDOWN_GRACE: Duration = Duration::from_millis(1500);
 
 #[derive(Debug)]
 pub enum MpvPacket {
-    AnnexB(Vec<u8>),
+    AnnexB { data: Vec<u8>, keyframe: bool },
     DiscardUntilIdr,
     Quit,
 }
@@ -34,6 +40,28 @@ fn runtime_file(suffix: &str) -> Option<PathBuf> {
         format!("opennow-{suffix}")
     };
     Some(dir.join(name))
+}
+
+fn remove_pid_files() {
+    if let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR") {
+        let _ = fs::remove_file(PathBuf::from(dir).join("opennow-mpv-pid"));
+    }
+    if let Some(path) = runtime_file("mpv-pid") {
+        let _ = fs::remove_file(path);
+    }
+}
+
+fn remove_runtime_files() {
+    if let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR") {
+        let dir = PathBuf::from(dir);
+        let _ = fs::remove_file(dir.join("opennow-mpv-wid"));
+        let _ = fs::remove_file(dir.join("opennow-mpv-pid"));
+    }
+    for suffix in ["mpv-wid", "mpv-pid"] {
+        if let Some(path) = runtime_file(suffix) {
+            let _ = fs::remove_file(path);
+        }
+    }
 }
 
 fn host_window_id() -> Option<String> {
@@ -57,15 +85,19 @@ fn host_window_id() -> Option<String> {
 
 pub struct MpvVideoOutput {
     child: Child,
-    stdin: Option<ChildStdin>,
-    packets: SyncSender<MpvPacket>,
-    writer: Option<JoinHandle<()>>,
-    stderr: Option<JoinHandle<()>>,
+    packets: Option<SyncSender<MpvPacket>>,
+    writer_done: Receiver<()>,
+    stderr_done: Receiver<()>,
+    pub backpressure: Arc<AtomicBool>,
     pub pid: u32,
 }
 
 impl MpvVideoOutput {
-    pub fn start(width: u32, height: u32) -> Result<Self, String> {
+    pub fn start(
+        width: u32,
+        height: u32,
+        feedback: Sender<MediaFeedback>,
+    ) -> Result<Self, String> {
         if !mpv_video_enabled() {
             return Err("external mpv video backend is not enabled".to_owned());
         }
@@ -76,6 +108,7 @@ impl MpvVideoOutput {
         if !PathBuf::from(program).exists() {
             return Err(format!("{program} is not installed"));
         }
+        remove_pid_files();
         let mut args = vec![
             "-".to_owned(),
             "--no-config".to_owned(),
@@ -91,6 +124,7 @@ impl MpvVideoOutput {
             "--no-cache".to_owned(),
             "--cache-pause=no".to_owned(),
             "--demuxer-lavf-format=h264".to_owned(),
+            "--demuxer-lavf-buffersize=4096".to_owned(),
             "--demuxer-lavf-o=fflags=nobuffer+discardcorrupt".to_owned(),
             "--framedrop=vo".to_owned(),
             "--input-default-bindings=no".to_owned(),
@@ -125,13 +159,19 @@ impl MpvVideoOutput {
         if let Some(path) = runtime_file("mpv-pid") {
             let _ = fs::write(path, pid.to_string());
         }
+        let generic_pid = std::env::var_os("XDG_RUNTIME_DIR")
+            .map(|dir| PathBuf::from(dir).join("opennow-mpv-pid"));
+        if let Some(path) = generic_pid {
+            let _ = fs::write(path, pid.to_string());
+        }
 
         let stderr = child.stderr.take().ok_or_else(|| {
             let _ = child.kill();
             let _ = child.wait();
             "[mpv-out] mpv stderr pipe unavailable".to_owned()
         })?;
-        let stderr_task = thread::Builder::new()
+        let (stderr_tx, stderr_done) = std::sync::mpsc::channel();
+        thread::Builder::new()
             .name("opennow-mpv-stderr".to_owned())
             .spawn(move || {
                 for line in BufReader::new(stderr).lines() {
@@ -149,8 +189,13 @@ impl MpvVideoOutput {
                         Err(_) => break,
                     }
                 }
+                let _ = stderr_tx.send(());
             })
-            .ok();
+            .map_err(|error| {
+                let _ = child.kill();
+                let _ = child.wait();
+                format!("[mpv-out] failed to start stderr reader: {error}")
+            })?;
 
         let stdin = child.stdin.take().ok_or_else(|| {
             let _ = child.kill();
@@ -158,9 +203,15 @@ impl MpvVideoOutput {
             "[mpv-out] mpv stdin pipe unavailable".to_owned()
         })?;
         let (packets, rx) = sync_channel::<MpvPacket>(CHANNEL_CAPACITY);
-        let writer = thread::Builder::new()
+        let (writer_tx, writer_done) = std::sync::mpsc::channel();
+        let backpressure = Arc::new(AtomicBool::new(false));
+        let writer_backpressure = Arc::clone(&backpressure);
+        thread::Builder::new()
             .name("opennow-mpv-writer".to_owned())
-            .spawn(move || run_writer(pid, stdin, rx))
+            .spawn(move || {
+                run_writer(pid, stdin, rx, writer_backpressure, feedback);
+                let _ = writer_tx.send(());
+            })
             .map_err(|error| {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -168,45 +219,29 @@ impl MpvVideoOutput {
             })?;
         Ok(Self {
             child,
-            stdin: None,
-            packets,
-            writer: Some(writer),
-            stderr: stderr_task,
+            packets: Some(packets),
+            writer_done,
+            stderr_done,
+            backpressure,
             pid,
         })
     }
 
     pub fn sender(&self) -> SyncSender<MpvPacket> {
-        self.packets.clone()
+        self.packets
+            .as_ref()
+            .expect("mpv output sender")
+            .clone()
     }
 
     pub fn shutdown(&mut self) {
-        let _ = self.packets.try_send(MpvPacket::Quit);
-        drop(self.stdin.take());
-        if let Some(writer) = self.writer.take() {
-            let _ = writer.join();
-        }
-        let deadline = Instant::now() + SHUTDOWN_GRACE;
-        loop {
-            match self.child.try_wait() {
-                Ok(Some(_)) => break,
-                Ok(None) if Instant::now() < deadline => {
-                    thread::sleep(Duration::from_millis(20));
-                }
-                _ => {
-                    let _ = self.child.kill();
-                    let _ = self.child.wait();
-                    break;
-                }
-            }
-        }
-        if let Some(stderr) = self.stderr.take() {
-            let _ = stderr.join();
-        }
+        self.packets.take();
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let _ = self.writer_done.recv_timeout(Duration::from_secs(2));
+        let _ = self.stderr_done.recv_timeout(Duration::from_secs(1));
+        remove_runtime_files();
         eprintln!("[mpv-out] stopped pid={}", self.pid);
-        if let Some(path) = runtime_file("mpv-pid") {
-            let _ = fs::remove_file(path);
-        }
     }
 }
 
@@ -216,47 +251,127 @@ impl Drop for MpvVideoOutput {
     }
 }
 
-fn run_writer(pid: u32, mut stdin: ChildStdin, rx: Receiver<MpvPacket>) {
+fn run_writer(
+    pid: u32,
+    mut stdin: std::process::ChildStdin,
+    rx: Receiver<MpvPacket>,
+    backpressure: Arc<AtomicBool>,
+    feedback: Sender<MediaFeedback>,
+) {
+    unsafe {
+        let fd = stdin.as_raw_fd();
+        let flags = libc::fcntl(fd, libc::F_GETFL);
+        if flags >= 0 {
+            libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK);
+        }
+    }
+    let mut pending: VecDeque<Vec<u8>> = VecDeque::new();
+    let mut pending_bytes = 0_usize;
+    let mut discard_active = false;
+    let mut playback_started = false;
     let mut frames = 0_u64;
     let mut bytes = 0_u64;
-    let mut started = Instant::now();
+    let started = Instant::now();
     let mut reported = Instant::now();
-    let mut broken = false;
-    while let Ok(packet) = rx.recv() {
-        match packet {
-            MpvPacket::Quit => break,
-            MpvPacket::DiscardUntilIdr => {
-                while let Ok(next) = rx.try_recv() {
-                    if matches!(next, MpvPacket::Quit) {
-                        return;
-                    }
-                }
+    loop {
+        let timeout = if pending_bytes >= MAX_PENDING_BYTES {
+            Duration::from_millis(0)
+        } else {
+            Duration::from_millis(50)
+        };
+        match rx.recv_timeout(timeout) {
+            Ok(MpvPacket::Quit) => break,
+            Ok(MpvPacket::DiscardUntilIdr) => {
+                discard_active = true;
+                pending.clear();
+                pending_bytes = 0;
+                backpressure.store(false, Ordering::Release);
                 continue;
             }
-            MpvPacket::AnnexB(data) => {
-                if broken {
-                    continue;
+            Ok(MpvPacket::AnnexB { data, keyframe }) => {
+                if discard_active {
+                    if !keyframe {
+                        continue;
+                    }
+                    discard_active = false;
                 }
-                if let Err(error) = stdin.write_all(&data) {
+                if pending_bytes + data.len() > MAX_PENDING_BYTES {
+                    if !keyframe {
+                        backpressure.store(true, Ordering::Release);
+                        continue;
+                    }
+                    pending.clear();
+                    pending_bytes = 0;
+                }
+                pending_bytes += data.len();
+                pending.push_back(data);
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => break,
+        }
+
+        while let Some(front) = pending.front_mut() {
+            match stdin.write(front) {
+                Ok(0) => {
+                    eprintln!("[mpv-out] pid={pid} stdin closed");
+                    drop(stdin);
+                    return;
+                }
+                Ok(n) => {
+                    front.drain(..n);
+                    pending_bytes -= n;
+                    bytes += n as u64;
+                    if front.is_empty() {
+                        pending.pop_front();
+                        frames += 1;
+                    }
+                    if !playback_started {
+                        playback_started = true;
+                        let _ = feedback.send(MediaFeedback::PlaybackStarted {
+                            backend: "External mpv VA-API",
+                        });
+                        eprintln!("[mpv-out] pid={pid} first Annex-B frame written");
+                    }
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => break,
+                Err(error) => {
                     eprintln!("[mpv-out] pid={pid} write failed: {error}");
-                    broken = true;
-                    break;
-                }
-                frames += 1;
-                bytes += data.len() as u64;
-                if reported.elapsed() >= STATS_INTERVAL {
-                    let secs = started.elapsed().as_secs_f64().max(0.001);
-                    eprintln!(
-                        "[mpv-out] pid={pid} frames={frames} fps={:.1} bytes={bytes} ({:.1} KiB/s)",
-                        frames as f64 / secs,
-                        bytes as f64 / secs / 1024.0
-                    );
-                    frames = 0;
-                    bytes = 0;
-                    started = Instant::now();
-                    reported = Instant::now();
+                    drop(stdin);
+                    return;
                 }
             }
+        }
+        backpressure.store(pending_bytes >= MAX_PENDING_BYTES / 2, Ordering::Release);
+        if reported.elapsed() >= STATS_INTERVAL {
+            let secs = started.elapsed().as_secs_f64().max(0.001);
+            eprintln!(
+                "[mpv-out] pid={pid} frames={frames} fps={:.1} bytes={bytes} pending={} KiB ({:.1} KiB/s)",
+                frames as f64 / secs,
+                pending_bytes / 1024,
+                bytes as f64 / secs / 1024.0
+            );
+            let now = Instant::now();
+            let _ = feedback.send(MediaFeedback::DecodeTimings(DecodeTimingsReport {
+                call: None,
+                residence: None,
+                call_window_samples: 0,
+                residence_window_samples: 0,
+                submissions_total: frames,
+                outputs_total: frames,
+                output_calls_total: frames,
+                last_submission_at: Some(now),
+                last_output_at: Some(now),
+                in_flight: rx.len(),
+                oldest_in_flight_at: None,
+                epoch: 1,
+                epoch_started_at: Some(started),
+                unmatched_outputs: 0,
+                unmatched_submissions: 0,
+            }));
+            frames = 0;
+            bytes = 0;
+            started = now;
+            reported = now;
         }
     }
     drop(stdin);

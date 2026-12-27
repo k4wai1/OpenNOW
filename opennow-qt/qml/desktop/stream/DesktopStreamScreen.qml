@@ -123,8 +123,7 @@ FocusScope {
     onHeightChanged: publishCaptureRect()
     function syncMpvOverlay() {
         MpvVideoBridge.setOverlayActive(MpvVideoBridge.isActive()
-            && (root.launchCovered || !root.streaming
-                || ShellStore.streamOverlayBlocksGameplayInput(AppController.overlay)))
+            && (root.launchCovered || !root.streaming || AppController.overlay !== ""))
     }
     onStreamingChanged: syncMpvOverlay()
     Component.onCompleted: {
