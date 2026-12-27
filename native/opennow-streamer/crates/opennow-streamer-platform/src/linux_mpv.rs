@@ -37,11 +37,22 @@ fn runtime_file(suffix: &str) -> Option<PathBuf> {
 }
 
 fn host_window_id() -> Option<String> {
-    let path = runtime_file("mpv-wid")?;
-    let raw = fs::read_to_string(path).ok()?;
-    let value = raw.trim();
-    value.parse::<u64>().ok()?;
-    Some(value.to_owned())
+    let mut candidates = Vec::new();
+    if let Some(path) = runtime_file("mpv-wid") {
+        candidates.push(path);
+    }
+    if let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR") {
+        candidates.push(PathBuf::from(dir).join("opennow-mpv-wid"));
+    }
+    for path in candidates {
+        if let Ok(raw) = fs::read_to_string(path) {
+            let value = raw.trim();
+            if value.parse::<u64>().is_ok() {
+                return Some(value.to_owned());
+            }
+        }
+    }
+    None
 }
 
 pub struct MpvVideoOutput {

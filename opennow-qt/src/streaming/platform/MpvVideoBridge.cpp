@@ -46,12 +46,20 @@ QString runtimePath(const QString &suffix)
 
 quint32 mpvPid()
 {
-    QFile file(runtimePath(QStringLiteral("mpv-pid")));
-    if (!file.open(QIODevice::ReadOnly))
-        return 0;
-    bool ok = false;
-    const quint32 pid = file.readAll().trimmed().toUInt(&ok);
-    return ok ? pid : 0;
+    QStringList paths{runtimePath(QStringLiteral("mpv-pid"))};
+    const QString runtimeDir = QString::fromLocal8Bit(qgetenv("XDG_RUNTIME_DIR"));
+    if (!runtimeDir.isEmpty())
+        paths.append(QDir(runtimeDir).filePath(QStringLiteral("opennow-mpv-pid")));
+    for (const QString &path : paths) {
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly))
+            continue;
+        bool ok = false;
+        const quint32 pid = file.readAll().trimmed().toUInt(&ok);
+        if (ok)
+            return pid;
+    }
+    return 0;
 }
 
 quintptr findMpvChild(Display *dpy, quintptr parent, quint32 pid)
@@ -141,6 +149,13 @@ void MpvVideoBridge::publishHostWindow(quintptr windowId)
     if (file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
         file.write(QByteArray::number(static_cast<unsigned long long>(windowId)));
         file.flush();
+    }
+    const QString sharedPath = QDir(QString::fromLocal8Bit(qgetenv("XDG_RUNTIME_DIR")))
+        .filePath(QStringLiteral("opennow-mpv-wid"));
+    QFile shared(sharedPath);
+    if (shared.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        shared.write(QByteArray::number(static_cast<unsigned long long>(windowId)));
+        shared.flush();
     }
 }
 
