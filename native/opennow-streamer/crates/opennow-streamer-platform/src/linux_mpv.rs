@@ -15,7 +15,7 @@ use crate::media::{DecodeTimingsReport, MediaFeedback};
 const MPV_ENV: &str = "OPENNOW_VIDEO_BACKEND";
 const APP_PID_ENV: &str = "OPENNOW_APP_PID";
 const CHANNEL_CAPACITY: usize = 8;
-const MAX_PENDING_BYTES: usize = 1 << 20;
+const MAX_PENDING_BYTES: usize = 64 * 1024;
 const STATS_INTERVAL: Duration = Duration::from_secs(2);
 
 #[derive(Debug)]
@@ -278,7 +278,7 @@ fn run_writer(
         let timeout = if pending_bytes >= MAX_PENDING_BYTES {
             Duration::from_millis(0)
         } else {
-            Duration::from_millis(50)
+            Duration::from_millis(20)
         };
         match rx.recv_timeout(timeout) {
             Ok(MpvPacket::Quit) => break,
@@ -342,7 +342,7 @@ fn run_writer(
                 }
             }
         }
-        backpressure.store(pending_bytes >= MAX_PENDING_BYTES / 2, Ordering::Release);
+        backpressure.store(pending_bytes >= MAX_PENDING_BYTES / 3, Ordering::Release);
         if reported.elapsed() >= STATS_INTERVAL {
             let secs = window_started.elapsed().as_secs_f64().max(0.001);
             eprintln!(

@@ -6,6 +6,11 @@ MpvVideoBridge::MpvVideoBridge(QObject *parent)
 {
 }
 
+bool MpvVideoBridge::active() const
+{
+    return false;
+}
+
 bool MpvVideoBridge::isActive()
 {
     return false;

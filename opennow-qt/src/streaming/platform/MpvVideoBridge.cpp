@@ -2,7 +2,9 @@
 
 #include <QDir>
 #include <QFile>
+#include <QGuiApplication>
 #include <QLoggingCategory>
+#include <QTimer>
 
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
@@ -23,6 +25,9 @@ std::mutex g_mutex;
 Display *g_display = nullptr;
 quintptr g_hostWindow = 0;
 quintptr g_mpvWindow = 0;
+quintptr g_captureWindow = 0;
+bool g_captureDesired = false;
+bool g_recoveryScheduled = false;
 Cursor g_blankCursor = 0;
 
 Display *display()
@@ -123,11 +128,91 @@ Cursor blankCursor(Display *dpy)
     return g_blankCursor;
 }
 
+Window activeWindow(Display *dpy)
+{
+    const Atom atom = XInternAtom(dpy, "_NET_ACTIVE_WINDOW", 1);
+    if (atom == 0)
+        return 0;
+    Atom type = 0;
+    int format = 0;
+    unsigned long items = 0;
+    unsigned long remaining = 0;
+    unsigned char *data = nullptr;
+    Window result = 0;
+    if (XGetWindowProperty(dpy, DefaultRootWindow(dpy), atom, 0, 1, 0, XA_WINDOW,
+                           &type, &format, &items, &remaining, &data) == Success
+        && format == 32 && items >= 1 && data) {
+        result = *reinterpret_cast<unsigned long *>(data);
+    }
+    if (data)
+        XFree(data);
+    return result;
+}
+
+void requestActivation(Display *dpy, Window window)
+{
+    const Atom atom = XInternAtom(dpy, "_NET_ACTIVE_WINDOW", 0);
+    XClientMessageEvent message{};
+    message.type = ClientMessage;
+    message.window = window;
+    message.message_type = atom;
+    message.format = 32;
+    message.data.l[0] = 2;
+    message.data.l[1] = CurrentTime;
+    XSendEvent(dpy, DefaultRootWindow(dpy), 0, SubstructureRedirectMask | SubstructureNotifyMask,
+               reinterpret_cast<XEvent *>(&message));
+    XSetInputFocus(dpy, window, RevertToParent, CurrentTime);
+    XFlush(dpy);
+}
+
+void scheduleFocusRecovery();
+
+void checkFocusRecovery()
+{
+    g_recoveryScheduled = false;
+    if (!g_captureDesired || !g_captureWindow || !MpvVideoBridge::isActive())
+        return;
+    Display *dpy = display();
+    if (!dpy)
+        return;
+    const Window window = static_cast<Window>(g_captureWindow);
+    Window focused = 0;
+    int revertTo = 0;
+    XGetInputFocus(dpy, &focused, &revertTo);
+    if (activeWindow(dpy) != window || focused != window) {
+        qCDebug(lcMpvBridge) << "re-activating mpv host window 0x"
+                             << QString::number(window, 16) << "active=0x"
+                             << QString::number(activeWindow(dpy), 16) << "focus=0x"
+                             << QString::number(focused, 16);
+        requestActivation(dpy, window);
+        if (XGrabKeyboard(dpy, window, 0, GrabModeAsync, GrabModeAsync, CurrentTime)
+                == AlreadyGrabbed) {
+            XUngrabKeyboard(dpy, CurrentTime);
+            XSync(dpy, 0);
+            XGrabKeyboard(dpy, window, 0, GrabModeAsync, GrabModeAsync, CurrentTime);
+        }
+    }
+    scheduleFocusRecovery();
+}
+
+void scheduleFocusRecovery()
+{
+    if (g_recoveryScheduled)
+        return;
+    g_recoveryScheduled = true;
+    QTimer::singleShot(400, [] { checkFocusRecovery(); });
+}
+
 } // namespace
 
 MpvVideoBridge::MpvVideoBridge(QObject *parent)
     : QObject(parent)
 {
+    connect(qGuiApp, &QGuiApplication::applicationStateChanged, this,
+            [](Qt::ApplicationState state) {
+                if (state == Qt::ApplicationActive && g_captureDesired && g_captureWindow)
+                    setCaptureActive(true, g_captureWindow);
+            });
 }
 
 bool MpvVideoBridge::isActive()
@@ -175,14 +260,21 @@ void MpvVideoBridge::setCaptureActive(bool active, quintptr windowId)
     if (!dpy)
         return;
     const Window window = static_cast<Window>(windowId);
+    g_captureDesired = active;
+    g_captureWindow = active ? windowId : 0;
     XSync(dpy, 0);
     if (active) {
+        requestActivation(dpy, window);
         const int pointer = XGrabPointer(dpy, window, 0,
                      ButtonPressMask | ButtonReleaseMask | PointerMotionMask
                          | ButtonMotionMask | EnterWindowMask | LeaveWindowMask,
                      GrabModeAsync, GrabModeAsync, window, blankCursor(dpy), CurrentTime);
-        const int keyboard = XGrabKeyboard(dpy, window, 0, GrabModeAsync, GrabModeAsync, CurrentTime);
-        XSetInputFocus(dpy, window, RevertToParent, CurrentTime);
+        int keyboard = XGrabKeyboard(dpy, window, 0, GrabModeAsync, GrabModeAsync, CurrentTime);
+        if (keyboard == AlreadyGrabbed) {
+            XUngrabKeyboard(dpy, CurrentTime);
+            XSync(dpy, 0);
+            keyboard = XGrabKeyboard(dpy, window, 0, GrabModeAsync, GrabModeAsync, CurrentTime);
+        }
         if (pointer != GrabSuccess || keyboard != GrabSuccess) {
             qCWarning(lcMpvBridge) << "X11 grab failed" << pointer << keyboard;
         }
@@ -198,6 +290,7 @@ void MpvVideoBridge::setCaptureActive(bool active, quintptr windowId)
             XWarpPointer(dpy, 0, window, 0, 0, 0, 0,
                          static_cast<int>(width / 2), static_cast<int>(height / 2));
         }
+        scheduleFocusRecovery();
     } else {
         XUngrabPointer(dpy, CurrentTime);
         XUngrabKeyboard(dpy, CurrentTime);
