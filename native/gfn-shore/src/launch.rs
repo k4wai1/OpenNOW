@@ -108,11 +108,23 @@ pub fn play(
         }
         println!("session status={status}; polling...");
         std::thread::sleep(Duration::from_secs(2));
-        let poll = core.request(
+        let poll = match core.request(
             "session.poll",
-            json!({"sessionId": session["sessionId"]}),
+            json!({
+                "sessionId": session["sessionId"],
+                "streamingBaseUrl": session["streamingBaseUrl"]
+            }),
             Duration::from_secs(60),
-        )?;
+        ) {
+            Ok(poll) => poll,
+            Err(error) => {
+                if let Some(recovered) = discover_existing_session(core) {
+                    println!("recovered active session after poll error");
+                    return attach(core, recovered);
+                }
+                return Err(error);
+            }
+        };
         session = session_from(&poll);
     }
     attach(core, session)
