@@ -81,7 +81,13 @@ impl CoreClient {
                     entry["type"] == "response" && entry["id"] == id
                 }) {
                     let response = list.remove(pos);
-                    return if response["ok"] == true {
+                    if response["ok"] == true {
+                        let _ = serde_json::to_writer(
+                            &mut self.stdin,
+                            &json!({"type":"ack", "id":id}),
+                        );
+                        let _ = self.stdin.write_all(b"\n");
+                        let _ = self.stdin.flush();
                         Ok(response["result"].clone())
                     } else {
                         Err(response["error"]["message"]
