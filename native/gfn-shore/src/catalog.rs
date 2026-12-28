@@ -78,7 +78,7 @@ pub fn search(core: &mut CoreClient, query: &str) -> Result<Vec<GameMatch>, Stri
 fn collect_cached_games(value: &Value, query: &str, out: &mut Vec<GameMatch>) {
     match value {
         Value::Object(map) => {
-            if let (Some(title), Some(id)) = (map["title"].as_str(), id_string(&map["id"])) {
+            if let (Some(title), Some(id)) = (map.get("title").and_then(Value::as_str), map.get("id").and_then(id_string)) {
                 if title.to_lowercase().contains(query) {
                     out.push(GameMatch {
                         title: title.to_owned(),
