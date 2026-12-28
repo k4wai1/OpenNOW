@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::{
-    wl_buffer, wl_compositor, wl_keyboard, wl_pointer, wl_region, wl_seat, wl_surface,
+    wl_buffer, wl_compositor, wl_keyboard, wl_pointer, wl_registry, wl_region, wl_seat, wl_surface,
 };
 use wayland_client::{Connection, Dispatch, QueueHandle, WEnum};
 use wayland_protocols::wp::keyboard_shortcuts_inhibit::zv1::client::{
@@ -411,16 +411,18 @@ impl Dispatch<wl_seat::WlSeat, ()> for WlState {
         qh: &QueueHandle<Self>,
     ) {
         if let wl_seat::Event::Capabilities { capabilities } = event {
-            if capabilities.contains(wl_seat::WlSeatCapability::Keyboard)
+        if let WEnum::Value(capabilities) = capabilities {
+            if capabilities.contains(wl_seat::Capability::Keyboard)
                 && state.keyboard.is_none()
             {
                 state.keyboard = Some(proxy.get_keyboard(qh, ()));
             }
-            if capabilities.contains(wl_seat::WlSeatCapability::Pointer)
+            if capabilities.contains(wl_seat::Capability::Pointer)
                 && state.pointer.is_none()
             {
                 state.pointer = Some(proxy.get_pointer(qh, ()));
             }
+        }
         }
     }
 }
@@ -497,13 +499,13 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WlState {
                     });
                 }
             }
-            wl_pointer::Event::Axis { axis, value } => {
+            wl_pointer::Event::Axis { axis, value, .. } => {
                 if !state.capture_enabled {
                     return;
                 }
                 match axis {
-                    WEnum::Value(wl_pointer::Axis::Vertical) => state.axis_y += value,
-                    WEnum::Value(wl_pointer::Axis::Horizontal) => state.axis_x += value,
+                    WEnum::Value(wl_pointer::Axis::VerticalScroll) => state.axis_y += value,
+                    WEnum::Value(wl_pointer::Axis::HorizontalScroll) => state.axis_x += value,
                     _ => {}
                 }
             }
@@ -513,8 +515,8 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WlState {
                 }
                 state.saw_value120 = true;
                 match axis {
-                    WEnum::Value(wl_pointer::Axis::Vertical) => state.wheel_y += value120 as i32,
-                    WEnum::Value(wl_pointer::Axis::Horizontal) => state.wheel_x += value120 as i32,
+                    WEnum::Value(wl_pointer::Axis::VerticalScroll) => state.wheel_y += value120 as i32,
+                    WEnum::Value(wl_pointer::Axis::HorizontalScroll) => state.wheel_x += value120 as i32,
                     _ => {}
                 }
             }
@@ -690,7 +692,12 @@ pub fn start(queue: Arc<CapturedInputQueue>, stop: Arc<AtomicBool>) -> Result<()
             &qh,
             (),
         );
-        layer_surface.set_anchor(15);
+        layer_surface.set_anchor(
+            zwlr_layer_surface_v1::Anchor::Top
+                | zwlr_layer_surface_v1::Anchor::Bottom
+                | zwlr_layer_surface_v1::Anchor::Left
+                | zwlr_layer_surface_v1::Anchor::Right,
+        );
         layer_surface.set_exclusive_zone(-1);
         layer_surface.set_keyboard_interactivity(
             zwlr_layer_surface_v1::KeyboardInteractivity::Exclusive,
@@ -715,7 +722,7 @@ pub fn start(queue: Arc<CapturedInputQueue>, stop: Arc<AtomicBool>) -> Result<()
 
     eprintln!("[wl-input] native Wayland overlay created, waiting for configure");
 
-    let fd = conn.socket().as_raw_fd();
+    let fd = conn.backend().poll_fd().as_raw_fd();
     while !state.stop.load(Ordering::Acquire) {
         let mut poll_fd = libc::pollfd {
             fd,
