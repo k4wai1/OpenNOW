@@ -47,12 +47,16 @@ jobs:
           key: void-musl-gfn-shore-v1-${{ hashFiles('native/gfn-shore/Cargo.toml', 'native/opennow-core/Cargo.toml', 'native/opennow-streamer/Cargo.lock') }}
       - name: Verify musl ELF interpreters
         run: |
+          set -eu
+          mkdir -p /tmp/opencode/on-stage
+          tar -xzf gfn-shore-void-musl-x86_64.tar.gz -C /tmp/opencode/on-stage
+          STAGE=/tmp/opencode/on-stage/gfn-shore-void-musl-x86_64
           for f in opennow-core opennow-streamer gfn-shore-bin; do
-            interp=$(readelf -l "gfn-shore-void-musl-x86_64/bin/$f" | awk '/INTERP/ {getline; gsub(/[\[\]]/, "", $2); print $2}')
+            interp=$(readelf -l "$STAGE/bin/$f" | awk '/INTERP/ {getline; gsub(/[\[\]]/, "", $2); print $2}')
             echo "$f -> $interp"
             test "$interp" = "/lib/ld-musl-x86_64.so.1"
           done
-          if LD_LIBRARY_PATH=gfn-shore-void-musl-x86_64/lib ldd gfn-shore-void-musl-x86_64/bin/opennow-streamer | grep -E 'not found|Error loading'; then
+          if LD_LIBRARY_PATH="$STAGE/lib" ldd "$STAGE/bin/opennow-streamer" | grep -E 'not found|Error loading'; then
             exit 1
           fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

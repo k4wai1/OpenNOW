@@ -1630,14 +1630,29 @@ impl MediaSession {
             opennow_streamer_platform_linux::LinuxSession::start_audio_only(session_config)
                 .map_err(|error| format!("[mpv-out] audio output unavailable: {error}"))?;
         let keyboard_stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        if std::env::var("OPENNOW_MPV_INPUT_OWNER").as_deref() == Ok("streamer") {
+        let wayland_input = std::env::var("OPENNOW_INPUT_BACKEND")
+            .map(|value| value.trim().eq_ignore_ascii_case("wayland"))
+            .unwrap_or(false);
+        let streamer_owned_input = std::env::var("OPENNOW_MPV_INPUT_OWNER").as_deref()
+            == Ok("streamer")
+            || wayland_input;
+        if streamer_owned_input {
             let queue = output.captured_input();
             let stop = Arc::clone(&keyboard_stop);
             let _ = thread::Builder::new()
-                .name("opennow-mpv-keyboard".to_owned())
+                .name(if wayland_input {
+                    "opennow-wayland-input"
+                } else {
+                    "opennow-mpv-keyboard"
+                }.to_owned())
                 .spawn(move || {
-                    if let Err(error) = crate::linux_x11_keyboard::start(pid, queue, stop) {
-                        eprintln!("[mpv-out] X11 keyboard capture unavailable: {error}");
+                    let result = if wayland_input {
+                        crate::linux_wayland_input::start(queue, stop)
+                    } else {
+                        crate::linux_x11_keyboard::start(pid, queue, stop)
+                    };
+                    if let Err(error) = result {
+                        eprintln!("[mpv-out] native input capture unavailable: {error}");
                     }
                 });
         }

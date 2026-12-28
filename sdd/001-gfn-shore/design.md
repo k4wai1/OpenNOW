@@ -11,11 +11,11 @@ opennow-core (binario del artefacto, mismo ~/.config/OpenNOW)
   │  CloudMatch: gfn.regions, catalog.*, session.create/poll/claim, streamer.prepare/start
   │  spawn
   ▼
-opennow-streamer (OPENNOW_VIDEO_BACKEND=mpv, OPENNOW_MPV_INPUT_OWNER=streamer)
-  ├─ NVST/RTSP + H.264 Annex-B -> /usr/bin/mpv (VA-API DRM zero-copy, --no-audio)
+opennow-streamer (OPENNOW_VIDEO_BACKEND=mpv, OPENNOW_INPUT_BACKEND=wayland)
+  ├─ NVST/RTSP + H.264 Annex-B -> /usr/bin/mpv (VA-API DRM zero-copy, --fullscreen, --no-audio, sin --wid)
   ├─ LinuxSession::start_audio_only -> Opus -> ALSA
-  ├─ LinuxXInputController (XI_RawMotion / botones)
-  └─ LinuxX11KeyboardController (XGrabKeyboard + _NET_ACTIVE_WINDOW + keycode->VK)
+  ├─ linux_wayland_input.rs (overlay layer_shell + wl_keyboard + relative_pointer + lock_pointer)
+  └─ CapturedInputQueue -> NVST UDP no confiable
 ```
 
 ## Decisiones
@@ -23,7 +23,9 @@ opennow-streamer (OPENNOW_VIDEO_BACKEND=mpv, OPENNOW_MPV_INPUT_OWNER=streamer)
 - **Reutilizar `opennow-core` como proceso JSON-RPC** en vez de enlazar sus módulos como librería: evita refactorizar `main.rs`, comparte exactamente el vault de credenciales de la app oficial y mantiene intacta la negociación CloudMatch/catálogo.
 - **Reutilizar `opennow-streamer`** vía `streamer.start` de core: conserva NVST, RTSP, SCTP/DTLS y el backend `linux_mpv.rs` ya validado.
 - **Ping TCP+TLS reutilizando core** (`network.regions.list` + `network.regions.ping`, que ya mide HTTPS RTT real contra cada edge y sortea VPN/proxy): el CLI llama `network.regions.ping` `--samples` veces, calcula p50/p95/jitter y puntúa `score = p50 + 1.5*jitter + 0.05*p95`. Sin código HTTP nuevo ni dependencias de TLS.
-- **Teclado dentro del streamer**: al no existir Qt, `MpvVideoBridge` desaparece; `linux_x11_keyboard.rs` hace las mismas funciones (activación `_NET_ACTIVE_WINDOW`, `XGrabKeyboard`, self-healing 400 ms) y alimenta directamente `CapturedInputQueue` con la tabla `usPositionKeys` portada de `PhysicalKeyMapData.h`.
+- **Frontend de entrada 100 % Wayland nativo**: `linux_wayland_input.rs` usa `wayland-client` 0.31 con backend pure-Rust (`wayland-backend` sin `client_system`, sin `libwayland-client.so`), `wayland-protocols` (pointer_constraints, relative_pointer, keyboard_shortcuts_inhibit, single_pixel_buffer, viewporter) y `wayland-protocols-wlr` (layer_shell). Vive en el mismo proceso que `CapturedInputQueue`, evitando IPC.
+- **Sin `--wid` ni X11 para entrada**: `mpv` crea su propia ventana XWayland fullscreen (`x11egl` / VA-API DRM) debajo del overlay Wayland; el overlay recibe foco exclusivo de teclado y puntero, y `Ctrl+Shift+G` libera la captura sin tocar `mpv`.
+- **Evdev directo**: `wl_keyboard::key` entrega scancodes evdev (sin el `+8` de X11); se mapean con `US_POSITION_KEYS[scancode]`.
 - **Sin secretos nuevos**: el CLI nunca escribe ni imprime tokens; solo lee el estado que expone `opennow-core`.
 
 ## Módulos
@@ -36,10 +38,9 @@ opennow-streamer (OPENNOW_VIDEO_BACKEND=mpv, OPENNOW_MPV_INPUT_OWNER=streamer)
 | `native/gfn-shore/src/catalog.rs` | Búsqueda de Wuthering Waves y extracción de `catalogAppId`/`variantId` |
 | `native/gfn-shore/src/launch.rs` | Flujo `launch.inspect` → `session.create` → `poll/claim` → `streamer.prepare/start` |
 | `native/gfn-shore/gfn-shore-tui` | TUI bash sobre `dialog` |
-| `opennow-streamer-platform/src/linux_x11_keyboard.rs` | Captura de teclado X11 y autocuración de foco para `mpv` |
+| `opennow-streamer-platform/src/linux_wayland_input.rs` | Overlay Wayland, teclado/puntero nativos, inhibitor y pointer lock |
 
 ## Flujo de datos de entrada
 
-- Ratón y botones: `linux_xinput.rs` → `CapturedInputQueue` → `MediaRuntime` → NVST UDP no confiable.
-- Teclado: `linux_x11_keyboard.rs` → misma `CapturedInputQueue` (evita duplicar/reordenar eventos respecto al ratón).
-- La activación de ventana se hace sobre la ventana X de `mpv` (sin `--wid`), encontrada por `_NET_WM_PID` == PID publicado en `opennow-mpv-pid`.
+- Ratón y teclado: `linux_wayland_input.rs` → `CapturedInputQueue` → `MediaRuntime` → NVST UDP no confiable.
+- `OPENNOW_INPUT_BACKEND=wayland` desactiva `LinuxXInputController` y el grab X11, y hace que `mpv` arranque con `--fullscreen` sin `--wid`.

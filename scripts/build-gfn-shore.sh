@@ -80,9 +80,9 @@ APP_ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 export LD_LIBRARY_PATH="$APP_ROOT/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export LIBVA_DRIVER_NAME="${LIBVA_DRIVER_NAME:-i965}"
 export LIBVA_DRIVERS_PATH="${LIBVA_DRIVERS_PATH:-/usr/lib/dri}"
-export QT_QPA_PLATFORM=xcb
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 export DISPLAY="${DISPLAY:-:0}"
+export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
 exec "$APP_ROOT/bin/gfn-shore-bin" "$@"
 EOF
 cat > "$STAGE/bin/gfn-shore-tui" <<'EOF'
@@ -91,7 +91,8 @@ set -eu
 APP_ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 export GFN_SHORE_BIN="$APP_ROOT/bin/gfn-shore"
 export LIBVA_DRIVER_NAME="${LIBVA_DRIVER_NAME:-i965}"
-export QT_QPA_PLATFORM=xcb
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
 exec "$APP_ROOT/bin/gfn-shore-tui-bin" "$@"
 EOF
 mv "$STAGE/bin/gfn-shore-tui" "$STAGE/bin/gfn-shore-tui-bin"

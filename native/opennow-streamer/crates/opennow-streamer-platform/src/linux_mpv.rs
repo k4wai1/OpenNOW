@@ -108,9 +108,13 @@ impl MpvVideoOutput {
         if !PathBuf::from(program).exists() {
             return Err(format!("{program} is not installed"));
         }
-        let streamer_owned_input =
-            std::env::var("OPENNOW_MPV_INPUT_OWNER").as_deref() == Ok("streamer");
-        if streamer_owned_input {
+        let wayland_input = std::env::var("OPENNOW_INPUT_BACKEND")
+            .map(|value| value.trim().eq_ignore_ascii_case("wayland"))
+            .unwrap_or(false);
+        let streamer_owned_input = std::env::var("OPENNOW_MPV_INPUT_OWNER").as_deref()
+            == Ok("streamer")
+            || wayland_input;
+        if wayland_input || streamer_owned_input {
             remove_runtime_files();
         } else {
             remove_pid_files();
@@ -143,7 +147,9 @@ impl MpvVideoOutput {
             "--force-window=yes".to_owned(),
             "--title=OpenNOW Video".to_owned(),
         ];
-        if !streamer_owned_input {
+        if wayland_input {
+            args.push("--fullscreen".to_owned());
+        } else if !streamer_owned_input {
             if let Some(wid) = host_window_id() {
                 args.push(format!("--wid={wid}"));
             } else {

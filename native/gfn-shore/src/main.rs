@@ -13,7 +13,7 @@ use crate::core_rpc::CoreClient;
 
 fn usage() {
     eprintln!(
-        "usage: gfn-shore [--core PATH] <auth|regions|catalog|play|status|stop> [options]\n\
+        "usage: gfn-shore [--core PATH] [--input-surface layer|toplevel] <auth|regions|catalog|play|status|stop> [options]\n\
          options:\n\
            regions [--samples N] [--auto]\n\
            catalog [--query TITLE]\n\
@@ -52,11 +52,14 @@ fn default_core() -> PathBuf {
 
 fn setup_env() {
     env::set_var("OPENNOW_VIDEO_BACKEND", "mpv");
-    env::set_var("OPENNOW_MPV_INPUT_OWNER", "streamer");
+    env::set_var("OPENNOW_INPUT_BACKEND", "wayland");
+    env::set_var("OPENNOW_MPV_INPUT_OWNER", "wayland");
     if env::var_os("LIBVA_DRIVER_NAME").is_none() {
         env::set_var("LIBVA_DRIVER_NAME", "i965");
     }
-    env::set_var("QT_QPA_PLATFORM", "xcb");
+    if env::var_os("WAYLAND_DISPLAY").is_none() {
+        env::set_var("WAYLAND_DISPLAY", "wayland-0");
+    }
     if env::var_os("DISPLAY").is_none() {
         env::set_var("DISPLAY", ":0");
     }
@@ -68,6 +71,25 @@ fn setup_env() {
 
 fn main() {
     let mut args: Vec<String> = env::args().skip(1).collect();
+    if let Some(index) = args
+        .iter()
+        .position(|item| item.starts_with("--input-surface=") || item == "--input-surface")
+    {
+        let value = if let Some(inline) = args[index].strip_prefix("--input-surface=") {
+            inline.to_owned()
+        } else {
+            args.get(index + 1).cloned().unwrap_or_default()
+        };
+        args.remove(index);
+        if args.get(index).is_some_and(|item| item == "--input-surface") {
+            args.remove(index);
+        }
+        if !matches!(value.as_str(), "layer" | "toplevel") {
+            eprintln!("--input-surface must be layer or toplevel");
+            std::process::exit(2);
+        }
+        env::set_var("OPENNOW_INPUT_SURFACE", value);
+    }
     let core_bin = if let Some(pos) = args.iter().position(|item| item == "--core") {
         if pos + 1 >= args.len() {
             usage();

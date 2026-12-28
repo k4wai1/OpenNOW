@@ -60,6 +60,11 @@ opennow-streamer-platform-linux = { path = "../opennow-streamer-platform-linux" 
 raw-window-handle = "0.6"
 x11-dl = "2.21"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"
 objc2 = "0.6"

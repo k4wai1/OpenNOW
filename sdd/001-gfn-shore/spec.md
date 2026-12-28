@@ -44,10 +44,14 @@ Proporcionar un binario Rust mínimo (`gfn-shore`) y una TUI bash (`gfn-shore-tu
 - SPS/PPS en banda antes de cada IDR, incluidos cambios de resolución.
 - `LinuxSession::start_audio_only` decodifica Opus y envía a ALSA directo; `mpv` corre con `--no-audio`.
 
-### RF-5 Entrada de teclado y ratón sin Qt
-- Ratón: `LinuxXInputController` (`XI_RawMotion` / `XI_RawButtonPress` / `XI_RawButtonRelease`) sobre la raíz X11.
-- Teclado: hilo X11 en `opennow-streamer-platform` cuando `OPENNOW_MPV_INPUT_OWNER=streamer`: localiza la ventana de `mpv` por `_NET_WM_PID`, envía `_NET_ACTIVE_WINDOW`, hace `XGrabKeyboard`, reintenta cada 400 ms si MangoWC cambia el foco, traduce keycode→VK con la tabla `usPositionKeys` y publica `CapturedInput::Key` en la misma `CapturedInputQueue`.
-- Sin `XWarpPointer` duplicado; el recentrado lo gestiona el raw input existente.
+### RF-5 Entrada de teclado y ratón 100 % Wayland nativa
+- Sin Xlib, XInput2, `XGrabKeyboard`, `_NET_ACTIVE_WINDOW`, re-grab de foco ni `--wid`; sin `/dev/input` ni grupo `input`.
+- Superficie overlay transparente `zwlr_layer_shell_v1` (`Overlay`, anclada a los 4 bordes, `exclusive_zone = -1`, `keyboard_interactivity = Exclusive`) con buffer `wp_single_pixel_buffer_manager_v1` RGBA (0,0,0,0) escalado por `wp_viewporter` y `wl_region` de entrada completa.
+- Teclado `wl_keyboard`: scancodes **evdev directos** (sin offset +8) mapeados a VK de Windows; registro de teclas pulsadas y `key_up` de todas al perder foco, soltar captura o salir; `zwp_keyboard_shortcuts_inhibit_manager_v1` activo durante la captura.
+- Ratón `wl_pointer` + `zwp_relative_pointer_manager_v1` (`dx_unaccel`/`dy_unaccel` con acumulación de fracción) + `zwp_pointer_constraints_v1` (`lock_pointer` persistente); cursor oculto, botones 1–5 y rueda (`axis_value120` preferido sobre `axis`).
+- Logs explícitos de `[wl-input] pointer locked/unlocked` y `shortcut inhibitor active/inactive`.
+- `Ctrl+Shift+G` alterna captura ON/OFF sin matar `mpv` ni NVST; al salir se destruyen los objetos Wayland.
+- `mpv` permanece como pantalla fullscreen muda XWayland (`x11egl`, sin `--wid`) debajo del overlay Wayland; fallback documentado `--input-surface=toplevel` si `lock_pointer`/`inhibit_shortcuts` exigiera `xdg_toplevel` en MangoWC.
 
 ### RF-6 TUI bash
 `gfn-shore-tui` ofrece menú con `dialog`: Verificar sesión → Medir/escoger región → Elegir juego (por defecto Wuthering Waves) → Conectar → Mostrar estado; `Ctrl+C` corta limpiamente.
@@ -57,6 +61,6 @@ Proporcionar un binario Rust mínimo (`gfn-shore`) y una TUI bash (`gfn-shore-tu
 1. `gfn-shore auth` devuelve `ok=true` con la cuenta ya logueada en la app oficial, sin pedir credenciales.
 2. `gfn-shore regions --ping` imprime todas las regiones con p50/p95/jitter y `--auto` elige la de menor score.
 3. `gfn-shore play --game "Wuthering Waves"` entra en partida con `/tmp/opennow-mpv*.log` mostrando `[mpv-out] first Annex-B frame written`, sin `opus decoder error`, sin `va_openDriver` en el streamer y con `mpv` sosteniendo `/dev/dri/renderD128`.
-4. El teclado llega al juego incluso tras cambiar de foco en MangoWC; el ratón responde sin `cannot grab mouse`.
-5. `Ctrl+C` termina `mpv`, `opennow-streamer` y `opennow-core` sin procesos huérfanos.
+4. En `[wl-input]` aparecen `overlay configured`, `shortcut inhibitor active` y `pointer locked`; el teclado (WASD/Alt) y el ratón relativo responden tras cambiar de foco en MangoWC sin re-grabs; `Ctrl+Shift+G` devuelve ratón/atajos sin teclas pegadas.
+5. `Ctrl+C` termina `mpv`, `opennow-streamer`, `opennow-core` y el overlay Wayland sin procesos huérfanos.
 6. Artefacto compilado en GitHub Actions `voidlinux/voidlinux-musl`, intérprete `/lib/ld-musl-x86_64.so.1`, sin compilar en `shore`.

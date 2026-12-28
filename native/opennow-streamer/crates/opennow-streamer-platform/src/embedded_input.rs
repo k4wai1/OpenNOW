@@ -198,8 +198,11 @@ impl EmbeddedInputCapture {
 }
 
 #[cfg(any(any(target_os = "linux", target_os = "freebsd"), test))]
-const fn x11_raw_capture_enabled(active: bool, relative_mouse: bool, x11_window: usize) -> bool {
-    raw_capture_enabled(active, relative_mouse) && x11_window != 0
+fn x11_raw_capture_enabled(active: bool, relative_mouse: bool, x11_window: usize) -> bool {
+    let wayland_input = std::env::var("OPENNOW_INPUT_BACKEND")
+        .map(|value| value.trim().eq_ignore_ascii_case("wayland"))
+        .unwrap_or(false);
+    raw_capture_enabled(active, relative_mouse) && x11_window != 0 && !wayland_input
 }
 
 #[cfg(any(
