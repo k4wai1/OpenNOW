@@ -13,11 +13,51 @@ fn ready(status: i64) -> bool {
     status == 2 || status == 3
 }
 
+fn discover_existing_session(core: &mut CoreClient) -> Option<Value> {
+    if let Ok(active) = core.request(
+        "session.active.get",
+        json!({}),
+        Duration::from_secs(20),
+    ) {
+        let session = active["session"].clone();
+        if ready(session["status"].as_i64().unwrap_or_default()) {
+            return Some(session);
+        }
+    }
+    let remote = core
+        .request("session.remote.list", json!({}), Duration::from_secs(30))
+        .ok()?;
+    let candidates = remote["sessions"].as_array()?;
+    let candidate = candidates
+        .iter()
+        .find(|entry| {
+            ready(entry["status"].as_i64().unwrap_or_default())
+                || entry["state"].as_str() == Some("running")
+        })
+        .or_else(|| candidates.first())?;
+    let session_id = candidate["sessionId"].as_str()?;
+    let params = json!({
+        "sessionId": session_id,
+        "streamingBaseUrl": candidate["streamingBaseUrl"],
+        "appId": candidate["appId"].as_str().unwrap_or("0"),
+        "recoveryMode": true
+    });
+    let claimed = core
+        .request("session.claim", params, Duration::from_secs(35))
+        .ok()?;
+    let session = claimed["session"].clone();
+    ready(session["status"].as_i64().unwrap_or_default()).then_some(session)
+}
+
 pub fn play(
     core: &mut CoreClient,
     choice: &LaunchChoice,
     region_name: &str,
 ) -> Result<(), String> {
+    if let Some(session) = discover_existing_session(core) {
+        println!("resuming existing session {}", session["sessionId"].as_str().unwrap_or("?"));
+        return attach(core, session);
+    }
     let detect = core.request("streamer.detect", json!({}), Duration::from_secs(60))?;
     let capabilities = detect["capabilities"].clone();
     let variant = choice.inspection["game"]["variants"]
@@ -44,8 +84,13 @@ pub fn play(
         "accountLinked": variant["inLibrary"],
         "supportsInGameSettingsPersistence": variant["supportsInGameSettingsPersistence"]
     });
-    let created = core.request("session.create", create_params, Duration::from_secs(120))?;
-    let mut session = session_from(&created);
+    let mut session = match core.request("session.create", create_params, Duration::from_secs(120)) {
+        Ok(created) => session_from(&created),
+        Err(error) => match discover_existing_session(core) {
+            Some(recovered) => recovered,
+            None => return Err(error),
+        },
+    };
     let deadline = Instant::now() + Duration::from_secs(180);
     loop {
         let status = session["status"].as_i64().unwrap_or_default();
@@ -70,6 +115,10 @@ pub fn play(
         )?;
         session = session_from(&poll);
     }
+    attach(core, session)
+}
+
+fn attach(core: &mut CoreClient, session: Value) -> Result<(), String> {
     println!("session ready: {}", session["sessionId"].as_str().unwrap_or("?"));
     let prepared = core.request(
         "streamer.prepare",
