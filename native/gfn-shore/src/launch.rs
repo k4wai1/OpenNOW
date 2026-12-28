@@ -79,7 +79,7 @@ pub fn play(
     let prepared_session = prepared["context"]["session"]
         .as_object()
         .map(|_| prepared["context"]["session"].clone())
-        .unwrap_or(session);
+        .unwrap_or_else(|| session.clone());
     let started = core.request(
         "streamer.start",
         json!({"session": prepared_session}),

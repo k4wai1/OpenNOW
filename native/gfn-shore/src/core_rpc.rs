@@ -39,7 +39,8 @@ impl CoreClient {
                                 if let Ok(mut list) = sink.lock() {
                                     list.push(value);
                                     if list.len() > 512 {
-                                        list.drain(..list.len() - 512);
+                                        let keep = list.len().saturating_sub(256);
+                                    list.drain(..keep);
                                     }
                                 }
                             }
