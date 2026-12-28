@@ -142,13 +142,13 @@ fn main() {
 }
 
 fn cmd_auth(core: &mut CoreClient) -> Result<(), String> {
-    let hello = core.request("core.hello", json!({"protocolVersion": 7}), Duration::from_secs(15))?;
+    let hello = core.request("core.hello", json!({"protocolVersion": 6}), Duration::from_secs(15))?;
     let settings = core.request("settings.get", json!({}), Duration::from_secs(15))?;
     let regions = regions::list(core)?;
     println!(
         "ok=true core={} region={} regions={}",
         hello["coreVersion"].as_str().unwrap_or("?"),
-        settings["region"].as_str().unwrap_or("?"),
+        settings["settings"]["region"].as_str().unwrap_or("?"),
         regions.len()
     );
     Ok(())

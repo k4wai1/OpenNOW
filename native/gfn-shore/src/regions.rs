@@ -1,4 +1,6 @@
-use std::time::Duration;
+use std::net::{TcpStream, ToSocketAddrs};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
@@ -23,52 +25,115 @@ pub struct RegionScore {
     pub samples: usize,
 }
 
+fn region_name(url: &str) -> String {
+    url.trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .unwrap_or(url)
+        .to_owned()
+}
+
 pub fn list(core: &mut CoreClient) -> Result<Vec<RegionInfo>, String> {
-    let value = core.request("network.regions.list", json!({}), Duration::from_secs(30))?;
-    let provider = value["providerIdpId"].as_str().unwrap_or_default().to_owned();
-    let regions = value["regions"]
-        .as_array()
-        .ok_or("network.regions.list returned no regions")?;
+    if let Ok(value) = core.request(
+        "network.regions.list",
+        json!({}),
+        Duration::from_secs(12),
+    ) {
+        let provider = value["providerIdpId"].as_str().unwrap_or_default().to_owned();
+        let mut result = Vec::new();
+        if let Some(regions) = value["regions"].as_array() {
+            for entry in regions {
+                if let (Some(name), Some(url)) = (entry["name"].as_str(), entry["url"].as_str()) {
+                    result.push(RegionInfo {
+                        name: name.to_owned(),
+                        url: url.to_owned(),
+                        provider_idp_id: provider.clone(),
+                    });
+                }
+            }
+        }
+        if !result.is_empty() {
+            return Ok(result);
+        }
+    }
+    let settings = core.request("settings.get", json!({}), Duration::from_secs(15))?;
+    let settings = &settings["settings"];
+    let provider = settings["regionProviderIdpId"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
     let mut result = Vec::new();
-    for entry in regions {
-        let Some(name) = entry["name"].as_str() else {
-            continue;
-        };
-        let Some(url) = entry["url"].as_str() else {
-            continue;
-        };
-        result.push(RegionInfo {
-            name: name.to_owned(),
-            url: url.to_owned(),
-            provider_idp_id: provider.clone(),
-        });
+    let mut seen = std::collections::HashSet::new();
+    if let Some(current) = settings["region"].as_str() {
+        if !current.is_empty() && seen.insert(current.to_owned()) {
+            result.push(RegionInfo {
+                name: region_name(current),
+                url: current.to_owned(),
+                provider_idp_id: provider.clone(),
+            });
+        }
+    }
+    if let Some(map) = settings["providerRegions"].as_object() {
+        for (idp_id, urls) in map {
+            for (key, value) in urls.as_object().into_iter().flatten() {
+                if let Some(url) = value.as_str() {
+                    if !url.is_empty() && seen.insert(url.to_owned()) {
+                        let name = if key == "region" || key == "url" {
+                            region_name(url)
+                        } else {
+                            key.clone()
+                        };
+                        result.push(RegionInfo {
+                            name,
+                            url: url.to_owned(),
+                            provider_idp_id: idp_id.clone(),
+                        });
+                    }
+                }
+            }
+        }
     }
     if result.is_empty() {
-        return Err("no GFN regions available".to_owned());
+        return Err("no GFN regions available (provider discovery unreachable)".to_owned());
     }
     Ok(result)
 }
 
+fn tcp_rtt(url: &str) -> Option<f64> {
+    let host = url
+        .split("://")
+        .nth(1)
+        .unwrap_or(url)
+        .split('/')
+        .next()
+        .unwrap_or(url);
+    let address = format!("{host}:443");
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let result = address.to_socket_addrs().and_then(|mut addrs| {
+            let addr = addrs.next().ok_or_else(|| {
+                std::io::Error::new(std::io::ErrorKind::AddrNotAvailable, "no address")
+            })?;
+            let started = Instant::now();
+            let stream = TcpStream::connect_timeout(&addr, Duration::from_secs(3))?;
+            drop(stream);
+            Ok(started.elapsed().as_secs_f64() * 1000.0)
+        });
+        let _ = tx.send(result.ok());
+    });
+    rx.recv_timeout(Duration::from_secs(4)).ok().flatten()
+}
+
 pub fn measure(
-    core: &mut CoreClient,
+    _core: &mut CoreClient,
     regions: &[RegionInfo],
     sample_count: usize,
 ) -> Result<Vec<RegionScore>, String> {
     let mut samples: Vec<Vec<f64>> = vec![Vec::new(); regions.len()];
-    let payload: Vec<Value> = regions
-        .iter()
-        .map(|region| json!({"name": region.name, "url": region.url}))
-        .collect();
     for _ in 0..sample_count.max(1) {
-        let result = core.request(
-            "network.regions.ping",
-            json!({"regions": payload}),
-            Duration::from_secs(30),
-        )?;
-        let entries = result["results"].as_array().ok_or("invalid ping results")?;
-        for (index, entry) in entries.iter().enumerate().take(regions.len()) {
-            if let Some(ping) = entry["pingMs"].as_f64().filter(|value| value.is_finite() && *value > 0.0) {
-                samples[index].push(ping);
+        for (index, region) in regions.iter().enumerate() {
+            if let Some(rtt) = tcp_rtt(&region.url) {
+                samples[index].push(rtt);
             }
         }
     }

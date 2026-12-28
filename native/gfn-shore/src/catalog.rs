@@ -27,29 +27,76 @@ fn id_string(value: &Value) -> Option<String> {
 }
 
 pub fn search(core: &mut CoreClient, query: &str) -> Result<Vec<GameMatch>, String> {
+    let lower = query.to_lowercase();
     let result = core.request(
         "catalog.public.list",
         json!({"searchQuery": query, "limit": 100}),
-        Duration::from_secs(60),
-    )?;
-    let games = result["games"].as_array().ok_or("catalog returned no games")?;
-    let lower = query.to_lowercase();
+        Duration::from_secs(20),
+    );
     let mut matches = Vec::new();
-    for game in games {
-        let Some(title) = game["title"].as_str() else {
-            continue;
-        };
-        let Some(app_id) = id_string(&game["id"]) else {
-            continue;
-        };
-        if title.to_lowercase().contains(&lower) {
-            matches.push(GameMatch {
-                title: title.to_owned(),
-                app_id,
-            });
+    if let Ok(result) = result {
+        if let Some(games) = result["games"].as_array() {
+            for game in games {
+                let Some(title) = game["title"].as_str() else {
+                    continue;
+                };
+                let Some(app_id) = id_string(&game["id"]) else {
+                    continue;
+                };
+                if title.to_lowercase().contains(&lower) {
+                    matches.push(GameMatch {
+                        title: title.to_owned(),
+                        app_id,
+                    });
+                }
+            }
         }
     }
+    if !matches.is_empty() {
+        return Ok(matches);
+    }
+    let cache_dir = std::path::PathBuf::from(
+        std::env::var("HOME").unwrap_or_default(),
+    )
+    .join(".config/OpenNOW/store-cache-v2");
+    if let Ok(entries) = std::fs::read_dir(cache_dir) {
+        for entry in entries.flatten() {
+            let Ok(bytes) = std::fs::read(entry.path()) else {
+                continue;
+            };
+            let Ok(value) = serde_json::from_slice::<Value>(&bytes) else {
+                continue;
+            };
+            collect_cached_games(&value, &lower, &mut matches);
+        }
+    }
+    matches.sort_by(|a, b| a.title.cmp(&b.title));
+    matches.dedup_by(|a, b| a.app_id == b.app_id);
     Ok(matches)
+}
+
+fn collect_cached_games(value: &Value, query: &str, out: &mut Vec<GameMatch>) {
+    match value {
+        Value::Object(map) => {
+            if let (Some(title), Some(id)) = (map["title"].as_str(), id_string(&map["id"])) {
+                if title.to_lowercase().contains(query) {
+                    out.push(GameMatch {
+                        title: title.to_owned(),
+                        app_id: id,
+                    });
+                }
+            }
+            for child in map.values() {
+                collect_cached_games(child, query, out);
+            }
+        }
+        Value::Array(items) => {
+            for child in items {
+                collect_cached_games(child, query, out);
+            }
+        }
+        _ => {}
+    }
 }
 
 pub fn inspect(core: &mut CoreClient, query: &str) -> Result<LaunchChoice, String> {
