@@ -1,0 +1,103 @@
+#!/bin/sh
+set -u
+
+BIN="${GFN_SHORE_BIN:-$HOME/.local/bin/gfn-shore}"
+LOG="/tmp/gfn-shore-tui.log"
+GAME="Wuthering Waves"
+REGION="auto"
+
+cleanup() {
+  if [ -n "${STREAM_PID:-}" ] && kill -0 "$STREAM_PID" 2>/dev/null; then
+    kill -INT "$STREAM_PID" 2>/dev/null
+    wait "$STREAM_PID" 2>/dev/null
+  fi
+}
+trap cleanup EXIT INT TERM
+
+msg() {
+  dialog --clear --title "gfn-shore" --msgbox "$1" 12 72
+}
+
+run_output() {
+  OUT="$("$BIN" "$@" 2>&1)"
+  RC=$?
+  if [ "$RC" -ne 0 ]; then
+    msg "$OUT"
+    return 1
+  fi
+  printf '%s\n' "$OUT"
+  return 0
+}
+
+read_regions() {
+  REGION_LINES="$("$BIN" regions --samples 3 2>&1)"
+  if [ $? -ne 0 ]; then
+    msg "$REGION_LINES"
+    return 1
+  fi
+  return 0
+}
+
+choose_region() {
+  read_regions || return 1
+  ITEMS="$(printf '%s\n' "$REGION_LINES" | awk 'NR>1 && NF>=6 {printf "%s \"%s p50=%s jitter=%s score=%s\" off\n", $1, $1, $2, $4, $5}')"
+  [ -n "$ITEMS" ] || { msg "No se obtuvieron regiones"; return 1; }
+  CHOICE="$(eval dialog --clear --title 'Seleccionar región' --radiolist 'Elige una región (espacio para marcar):' 18 72 12 $ITEMS 3>&1 1>&2 2>&3)"
+  [ $? -eq 0 ] && [ -n "$CHOICE" ] && REGION="$CHOICE"
+}
+
+verify_auth() {
+  OUT="$(run_output auth)" || return 1
+  msg "$OUT"
+}
+
+best_region() {
+  OUT="$(run_output regions --samples 3 --auto)" || return 1
+  msg "$OUT"
+}
+
+play_game() {
+  : >"$LOG"
+  if [ "$REGION" = "auto" ]; then
+    "$BIN" play --game "$GAME" --region auto --samples 3 >>"$LOG" 2>&1 &
+  else
+    "$BIN" play --game "$GAME" --region "$REGION" --samples 1 >>"$LOG" 2>&1 &
+  fi
+  STREAM_PID=$!
+  dialog --clear --title "gfn-shore" --infobox \
+    "Conectando a $GAME ($REGION)\nLogs en vivo: $LOG\nPulsa Ctrl+C para cortar la sesión" 8 64 3
+  wait "$STREAM_PID" 2>/dev/null
+  RC=$?
+  STREAM_PID=""
+  msg "Sesión finalizada (código $RC). Revisa $LOG"
+}
+
+status_or_stop() {
+  OUT="$(run_output status)" || return 1
+  CHOICE="$(dialog --clear --title 'Stream' --menu "$OUT" 10 64 2 \
+    1 "Volver" 2 "Detener stream" 3>&1 1>&2 2>&3)"
+  if [ "${CHOICE:-1}" = "2" ]; then
+    msg "$("$BIN" stop 2>&1)"
+  fi
+}
+
+while true; do
+  CHOICE="$(dialog --clear --title "gfn-shore (región: $REGION)" --menu \
+    "Cliente GFN mínimo para shore" 15 64 6 \
+    1 "Verificar sesión GFN" \
+    2 "Medir ping y activar mejor región" \
+    3 "Elegir región manualmente" \
+    4 "Jugar $GAME (región: $REGION)" \
+    5 "Estado / Detener stream" \
+    0 "Salir" 3>&1 1>&2 2>&3)"
+  RC=$?
+  clear
+  case "${CHOICE:-0}" in
+    1) verify_auth ;;
+    2) best_region ;;
+    3) choose_region ;;
+    4) play_game ;;
+    5) status_or_stop ;;
+    0|*) [ "$RC" -ne 0 ] && break; exit 0 ;;
+  esac
+done

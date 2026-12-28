@@ -1,0 +1,61 @@
+name: build-gfn-shore
+
+on:
+  push:
+    branches: [musl-opengl]
+    paths:
+      - "native/gfn-shore/**"
+      - "native/opennow-core/**"
+      - "native/opennow-streamer/**"
+      - "scripts/build-gfn-shore.sh"
+      - ".github/workflows/build-gfn-shore.yml"
+  workflow_dispatch:
+
+jobs:
+  void-musl:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+      - name: Restore build cache
+        id: build-cache
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            .cache/cargo
+            .cache/xbps
+            build/rust-target
+            build/streamer-rust-target
+            build/gfn-shore-rust-target
+          key: void-musl-gfn-shore-v1-${{ hashFiles('native/gfn-shore/Cargo.toml', 'native/opennow-core/Cargo.toml', 'native/opennow-streamer/Cargo.lock') }}
+          restore-keys: |
+            void-musl-gfn-shore-v1-
+      - name: Build inside official Void Linux musl container
+        run: |
+          set -eu
+          IMAGE="voidlinux/voidlinux-musl@sha256:d5c970d0015c3aa2559a2b5a87b158839969fbb1941a9ef52cc484a5392554cd"
+          docker run --rm -v "$GITHUB_WORKSPACE:/host" -w /host "$IMAGE" sh /host/scripts/build-gfn-shore.sh
+      - name: Save build cache
+        if: steps.build-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            .cache/cargo
+            .cache/xbps
+            build/rust-target
+            build/streamer-rust-target
+            build/gfn-shore-rust-target
+          key: void-musl-gfn-shore-v1-${{ hashFiles('native/gfn-shore/Cargo.toml', 'native/opennow-core/Cargo.toml', 'native/opennow-streamer/Cargo.lock') }}
+      - name: Verify musl ELF interpreters
+        run: |
+          for f in opennow-core opennow-streamer gfn-shore-bin; do
+            interp=$(readelf -l "gfn-shore-void-musl-x86_64/bin/$f" | awk '/INTERP/ {getline; gsub(/[\[\]]/, "", $2); print $2}')
+            echo "$f -> $interp"
+            test "$interp" = "/lib/ld-musl-x86_64.so.1"
+          done
+          if LD_LIBRARY_PATH=gfn-shore-void-musl-x86_64/lib ldd gfn-shore-void-musl-x86_64/bin/opennow-streamer | grep -E 'not found|Error loading'; then
+            exit 1
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: gfn-shore-void-musl
+          path: gfn-shore-void-musl-x86_64.tar.gz

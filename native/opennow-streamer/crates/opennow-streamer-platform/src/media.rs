@@ -955,6 +955,8 @@ struct SharedPipeline {
     linux_codec: MediaVideoCodec,
     #[cfg(target_os = "linux")]
     mpv_output: Mutex<Option<crate::linux_mpv::MpvVideoOutput>>,
+    #[cfg(target_os = "linux")]
+    mpv_keyboard_stop: Arc<std::sync::atomic::AtomicBool>,
 }
 
 #[derive(Clone)]
@@ -1148,6 +1150,8 @@ impl MediaSession {
             linux_codec: stream.codec,
             #[cfg(target_os = "linux")]
             mpv_output: Mutex::new(None),
+            #[cfg(target_os = "linux")]
+            mpv_keyboard_stop: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         });
         let video_shared = Arc::clone(&shared);
         let video_worker = thread::Builder::new()
@@ -1299,6 +1303,8 @@ impl MediaSession {
             linux_codec: stream.codec,
             #[cfg(target_os = "linux")]
             mpv_output: Mutex::new(None),
+            #[cfg(target_os = "linux")]
+            mpv_keyboard_stop: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         });
         let video_shared = Arc::clone(&shared);
         let video_commands = host_commands.clone();
@@ -1515,6 +1521,8 @@ impl MediaSession {
             linux_codec: stream.codec,
             #[cfg(target_os = "linux")]
             mpv_output: Mutex::new(None),
+            #[cfg(target_os = "linux")]
+            mpv_keyboard_stop: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         });
         let video_shared = Arc::clone(&shared);
         let video_worker = thread::Builder::new()
@@ -1621,6 +1629,18 @@ impl MediaSession {
         let audio_session =
             opennow_streamer_platform_linux::LinuxSession::start_audio_only(session_config)
                 .map_err(|error| format!("[mpv-out] audio output unavailable: {error}"))?;
+        let keyboard_stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        if std::env::var("OPENNOW_MPV_INPUT_OWNER").as_deref() == Ok("streamer") {
+            let queue = output.captured_input();
+            let stop = Arc::clone(&keyboard_stop);
+            let _ = thread::Builder::new()
+                .name("opennow-mpv-keyboard".to_owned())
+                .spawn(move || {
+                    if let Err(error) = crate::linux_x11_keyboard::start(pid, queue, stop) {
+                        eprintln!("[mpv-out] X11 keyboard capture unavailable: {error}");
+                    }
+                });
+        }
         let shared = Arc::new(SharedPipeline {
             video: Arc::new(VideoQueue::new(video_queue_capacity(stream.fps))),
             audio: Arc::new(BoundedQueue::new(AUDIO_QUEUE_CAPACITY)),
@@ -1638,6 +1658,7 @@ impl MediaSession {
             linux_video_mid: Mutex::new(String::new()),
             linux_codec: MediaVideoCodec::H264,
             mpv_output: Mutex::new(Some(mpv)),
+            mpv_keyboard_stop: Arc::clone(&keyboard_stop),
         });
         let video_shared = Arc::clone(&shared);
         let video_worker = thread::Builder::new()
@@ -2120,6 +2141,8 @@ impl MediaSession {
             linux_codec: stream.codec,
             #[cfg(target_os = "linux")]
             mpv_output: Mutex::new(None),
+            #[cfg(target_os = "linux")]
+            mpv_keyboard_stop: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         });
         let video_shared = Arc::clone(&shared);
         let video_worker = thread::Builder::new()
@@ -2916,6 +2939,8 @@ impl MediaControl {
         let already_stopped = self.shared.stopped.swap(true, Ordering::AcqRel);
         self.shared.video.close();
         self.shared.audio.close();
+        #[cfg(target_os = "linux")]
+        self.shared.mpv_keyboard_stop.store(true, Ordering::Release);
         #[cfg(target_os = "linux")]
         if let Some(mpv) = self
             .shared
@@ -5095,6 +5120,8 @@ mod tests {
             linux_codec: stream.codec,
             #[cfg(target_os = "linux")]
             mpv_output: Mutex::new(None),
+            #[cfg(target_os = "linux")]
+            mpv_keyboard_stop: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         };
         let format = |pixel_format| StreamFormat {
             pixel_format,
@@ -5892,6 +5919,8 @@ mod tests {
             linux_codec: MediaVideoCodec::H264,
             #[cfg(target_os = "linux")]
             mpv_output: Mutex::new(None),
+            #[cfg(target_os = "linux")]
+            mpv_keyboard_stop: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         });
         (shared, receiver)
     }

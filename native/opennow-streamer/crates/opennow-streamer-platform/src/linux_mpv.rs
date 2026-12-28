@@ -108,7 +108,13 @@ impl MpvVideoOutput {
         if !PathBuf::from(program).exists() {
             return Err(format!("{program} is not installed"));
         }
-        remove_pid_files();
+        let streamer_owned_input =
+            std::env::var("OPENNOW_MPV_INPUT_OWNER").as_deref() == Ok("streamer");
+        if streamer_owned_input {
+            remove_runtime_files();
+        } else {
+            remove_pid_files();
+        }
         let mut args = vec![
             "-".to_owned(),
             "--no-config".to_owned(),
@@ -137,8 +143,12 @@ impl MpvVideoOutput {
             "--force-window=yes".to_owned(),
             "--title=OpenNOW Video".to_owned(),
         ];
-        if let Some(wid) = host_window_id() {
-            args.push(format!("--wid={wid}"));
+        if !streamer_owned_input {
+            if let Some(wid) = host_window_id() {
+                args.push(format!("--wid={wid}"));
+            } else {
+                args.push(format!("--geometry={width}x{height}"));
+            }
         } else {
             args.push(format!("--geometry={width}x{height}"));
         }
