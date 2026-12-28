@@ -52,9 +52,16 @@ jobs:
           tar -xzf gfn-shore-void-musl-x86_64.tar.gz -C /tmp/opencode/on-stage
           STAGE=/tmp/opencode/on-stage/gfn-shore-void-musl-x86_64
           for f in opennow-core opennow-streamer gfn-shore-bin; do
-            interp=$(readelf -l "$STAGE/bin/$f" | awk '/INTERP/ {getline; gsub(/[\[\]]/, "", $2); print $2}')
-            echo "$f -> $interp"
-            test "$interp" = "/lib/ld-musl-x86_64.so.1"
+            info=$(readelf -l "$STAGE/bin/$f")
+            printf '%s\n' "$info" | grep -q '/lib/ld-musl-x86_64.so.1' || {
+              echo "ERROR: missing musl interpreter in $f" >&2
+              exit 1
+            }
+            if printf '%s\n' "$info" | grep -q 'ld-linux-x86-64.so.2'; then
+              echo "ERROR: glibc loader in $f" >&2
+              exit 1
+            fi
+            echo "$f -> /lib/ld-musl-x86_64.so.1"
           done
           if LD_LIBRARY_PATH="$STAGE/lib" ldd "$STAGE/bin/opennow-streamer" | grep -E 'not found|Error loading'; then
             exit 1
