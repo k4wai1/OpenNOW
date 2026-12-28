@@ -82,7 +82,7 @@ unsafe fn find_window(xlib: &xlib::Xlib, display: *mut xlib::Display, pid: u32) 
             &mut items,
             &mut remaining,
             &mut data,
-        ) == xlib::Success as u8
+        ) == xlib::Success as i32
             && format == 32
             && items >= 1
             && !data.is_null()
@@ -126,7 +126,7 @@ unsafe fn active_window(xlib: &xlib::Xlib, display: *mut xlib::Display) -> u64 {
         &mut items,
         &mut remaining,
         &mut data,
-    ) == xlib::Success as u8
+    ) == xlib::Success as i32
         && format == 32
         && items >= 1
         && !data.is_null()
@@ -146,8 +146,11 @@ unsafe fn activate(xlib: &xlib::Xlib, display: *mut xlib::Display, window: u64) 
     message.client_message.window = window;
     message.client_message.message_type = atom;
     message.client_message.format = 32;
-    message.client_message.data.l[0] = 2;
-    message.client_message.data.l[1] = xlib::CurrentTime;
+    {
+        let longs = message.client_message.data.as_longs_mut();
+        longs[0] = 2;
+        longs[1] = xlib::CurrentTime as libc::c_long;
+    }
     (xlib.XSendEvent)(
         display,
         (xlib.XDefaultRootWindow)(display),
