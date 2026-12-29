@@ -119,6 +119,14 @@ fn main() {
             std::process::exit(1);
         }
     };
+    if let Err(error) = core.request(
+        "core.hello",
+        json!({"protocolVersion": 6}),
+        Duration::from_secs(180),
+    ) {
+        eprintln!("core startup failed: {error}");
+        std::process::exit(1);
+    }
     let result = match command.as_str() {
         "auth" => cmd_auth(&mut core),
         "regions" => cmd_regions(&mut core, &args),
