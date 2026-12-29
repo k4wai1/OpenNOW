@@ -31,7 +31,7 @@ pub fn search(core: &mut CoreClient, query: &str) -> Result<Vec<GameMatch>, Stri
     let result = core.request(
         "catalog.public.list",
         json!({"searchQuery": query, "limit": 100}),
-        Duration::from_secs(20),
+        Duration::from_secs(45),
     );
     let mut matches = Vec::new();
     if let Ok(result) = result {

@@ -37,7 +37,7 @@ pub fn list(core: &mut CoreClient) -> Result<Vec<RegionInfo>, String> {
     if let Ok(value) = core.request(
         "network.regions.list",
         json!({}),
-        Duration::from_secs(12),
+        Duration::from_secs(45),
     ) {
         let provider = value["providerIdpId"].as_str().unwrap_or_default().to_owned();
         let mut result = Vec::new();
@@ -56,7 +56,7 @@ pub fn list(core: &mut CoreClient) -> Result<Vec<RegionInfo>, String> {
             return Ok(result);
         }
     }
-    let settings = core.request("settings.get", json!({}), Duration::from_secs(15))?;
+    let settings = core.request("settings.get", json!({}), Duration::from_secs(45))?;
     let settings = &settings["settings"];
     let provider = settings["regionProviderIdpId"]
         .as_str()

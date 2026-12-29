@@ -17,7 +17,7 @@ fn discover_existing_session(core: &mut CoreClient) -> Option<Value> {
     if let Ok(active) = core.request(
         "session.active.get",
         json!({}),
-        Duration::from_secs(20),
+        Duration::from_secs(35),
     ) {
         let session = active["session"].clone();
         if ready(session["status"].as_i64().unwrap_or_default()) {
