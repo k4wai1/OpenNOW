@@ -35,6 +35,7 @@ impl CoreClient {
                 for line in BufReader::new(stdout).lines() {
                     match line {
                         Ok(line) if !line.trim().is_empty() => {
+                            eprintln!("[gfn-shore] core line: {}", &line[..line.len().min(120)]);
                             if let Ok(value) = serde_json::from_str::<Value>(&line) {
                                 if let Ok(mut list) = sink.lock() {
                                     list.push(value);
@@ -74,6 +75,7 @@ impl CoreClient {
             .write_all(b"\n")
             .and_then(|_| self.stdin.flush())
             .map_err(|error| format!("core flush failed: {error}"))?;
+        eprintln!("[gfn-shore] sent {method} id={id}");
         let deadline = Instant::now() + timeout;
         loop {
             if let Ok(mut list) = self.messages.lock() {
